@@ -1,0 +1,14 @@
+# Install: pip install -r requirements.txt
+
+fastapi[standard]==0.165.2   # web framework + uvicorn server + pydantic-settings + email-validator
+sqlalchemy==2.1.10           # talk to the database with Python classes
+psycopg[binary]==3.3.9       # PostgreSQL driver
+alembic==1.20.1              # create / change tables (migrations)
+pyjwt==2.15.1                # login tokens (JWT)
+pwdlib[argon2]==0.4.2        # hash passwords
+pytest==9.2.0                # tests
+
+# Phase 2 (AI) — add later:
+# google-genai               # Gemini LLM + embeddings
+# pgvector                   # vector column for embeddings
+# pypdf                      # read text from PDF
