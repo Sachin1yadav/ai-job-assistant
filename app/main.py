@@ -1,4 +1,8 @@
 # START HERE. `fastapi dev app/main.py` runs this file.
+
+# .\.venv\Scripts\Activate.ps1
+# fastapi dev app/main.py
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
