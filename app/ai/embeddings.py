@@ -1,8 +1,13 @@
-"""Local sentence-transformers embeddings (normalized), loaded once and warmed up at startup."""
+"""Local embeddings with fastembed (ONNX Runtime, no PyTorch), loaded once and warmed up at startup.
+
+Same all-MiniLM-L6-v2 weights as sentence-transformers, so stored vectors stay compatible.
+"""
 
 import logging
 import threading
 from functools import lru_cache
+
+import numpy as np
 
 from app.core.config import settings
 
@@ -11,22 +16,24 @@ log = logging.getLogger(__name__)
 
 @lru_cache
 def _model():
-    # Lazy import: PyTorch is slow to load.
-    from langchain_huggingface import HuggingFaceEmbeddings
+    from fastembed import TextEmbedding
 
     log.info("Loading embedding model %s ...", settings.EMBEDDING_MODEL)
-    return HuggingFaceEmbeddings(
-        model_name=settings.EMBEDDING_MODEL,
-        encode_kwargs={"normalize_embeddings": True},
-    )
+    return TextEmbedding(settings.EMBEDDING_MODEL)
+
+
+def _normalize(vectors) -> list[list[float]]:
+    arr = np.asarray(list(vectors), dtype=np.float32)
+    arr /= np.linalg.norm(arr, axis=1, keepdims=True)
+    return arr.tolist()
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    return _model().embed_documents(texts) if texts else []
+    return _normalize(_model().embed(texts)) if texts else []
 
 
 def embed_query(text: str) -> list[float]:
-    return _model().embed_query(text)
+    return embed_texts([text])[0]
 
 
 def warm_up_in_background() -> None:

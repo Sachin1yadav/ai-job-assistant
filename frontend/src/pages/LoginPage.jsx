@@ -3,6 +3,7 @@ import { useDispatch } from 'react-redux';
 import { Link, useLocation } from 'react-router-dom';
 import { useLoginMutation } from '../api';
 import { loggedIn } from '../authSlice';
+import AuthLayout from '../components/AuthLayout';
 import { ErrorBox, Field } from '../components/ui';
 
 export default function LoginPage() {
@@ -23,7 +24,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="auth">
+    <AuthLayout>
       <form className="card stack" onSubmit={handleSubmit}>
         <h1>Log in</h1>
         {location.state?.registered && <p className="success-box">Account created. Please log in.</p>}
@@ -41,6 +42,6 @@ export default function LoginPage() {
           No account? <Link to="/register">Sign up</Link>
         </p>
       </form>
-    </main>
+    </AuthLayout>
   );
 }

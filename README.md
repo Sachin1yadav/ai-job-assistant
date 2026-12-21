@@ -1,98 +1,84 @@
----
-title: AI Job Assistant
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # AI Job Assistant
 
-Save your resume once. Add a job. Get an honest match report and a resume tailored to that job,
-built **only from what is true about you**.
+An AI app that compares your profile with a job description, shows how well you match, and writes a resume tailored to that job, using only facts from your profile.
 
-An agentic AI app: a **LangGraph** multi-agent pipeline (analyst → retriever → reviewer → writer →
-guardrail → fact-checker) with **RAG on pgvector**, a **tool-calling chat agent with memory**,
-prompt-injection defense, and **evals**. The backend is FastAPI + PostgreSQL, the frontend React + Redux Toolkit.
+## Features
 
-## What it does
+- **Match report**: a score from 0 to 100, matched and missing skills with proof from your profile, strengths, weaknesses and tips.
+- **Tailored resume**: reorders and rewords your real experience for the job. Anything the AI invents is detected and reverted.
+- **Resume Coach**: a chat agent that can look up your profile, saved jobs and match reports, and remembers the conversation.
+- **Cover letter**: written from your profile and fact-checked before it's shown.
+- **PDF import**: upload an existing resume and it fills in your profile.
+- **Core app**: login, a master profile, job tracking, resumes with version history, and PDF export.
 
-| Feature | How it works |
-|---|---|
-| **Match report** | Score 0–100, skills you have / have related experience in / miss (with the proof from your profile), strengths, weak spots, how to close each gap, resume tips, likely interview questions |
-| **Tailored resume** | Reorders and rewords your real content for the job. Code + a second AI check every line, and anything invented is reverted. Shows what changed and what the checks caught |
-| **Resume Coach** | Chat agent that looks up your profile, saved jobs and match reports with tools. Remembers the conversation. One chat per job, plus a general one |
-| **Cover letter** | Written from your profile, fact-checked, rewritten once if it claimed something untrue |
-| **PDF import** | Upload your resume PDF, and the AI fills in your profile for you to review |
-| **Safety** | Prompt-injection classifier on job posts and PDFs, a daily AI limit per user, per-user data isolation |
-| Phase 1 basics | Register/login (JWT), master profile, jobs (search, status, pages), resumes with version history, print to PDF |
+## Architecture
 
-## The AI pipeline (LangGraph)
+```mermaid
+flowchart LR
+    U(["User"]) --> FE["React frontend<br/>(Vercel)"]
+    FE -- "HTTPS + JWT" --> API
 
-```
-                ┌ safety_check (Prompt Guard) ──────────────────────┐   runs in parallel
-START ──────────┤                                                   ▼
-                └ analyze_jd ─▶ retrieve_evidence ─▶ assess_fit ─▶ build_report ──▶ END   ("analyze" mode)
-                   LLM          hybrid RAG           LLM           plain code
-                                                                        │ "tailor" mode
-                                                                        ▼
-                         ┌──────────────── retry with feedback ──── write_resume (LLM)
-                         │                                              ▼
-                         │                                         guardrail (code)
-                         │                                              ▼
-                         └─────────── problems found? ◀────────── fact_check (LLM judge)
-                                                                        ▼ clean
-                                                                    finalize ─▶ END
+    subgraph BE["FastAPI backend (Render)"]
+        direction TB
+        API["REST API<br/>auth, profile, jobs, resumes"]
+        AI["AI layer<br/>LangGraph pipeline<br/>coach agent, guardrails"]
+        EMB["Embedding model<br/>(runs locally)"]
+        API --> AI --> EMB
+    end
+
+    API --> PG[("Neon PostgreSQL<br/>+ pgvector")]
+    AI --> GROQ["Groq API<br/>LLMs + Prompt Guard"]
 ```
 
-**Main rule:** the AI may reorder and reword, never add skills, jobs or numbers. That rule is enforced by
-**code** (`app/ai/guardrail.py`), not by trusting a prompt.
+The browser only talks to the FastAPI backend. The backend stores data and vectors in one Postgres database and calls Groq for the language models. Embeddings are computed inside the backend, so profile text isn't sent to an embedding service.
+
+## How the AI pipeline works
+
+```mermaid
+flowchart TD
+    S([Start]) --> SAFE["Safety check<br/>prompt-injection classifier"]
+    S --> JD["Analyze JD<br/>LLM extracts required skills"]
+    JD --> EV["Find evidence<br/>keyword + vector search over profile"]
+    EV --> FIT["Assess fit<br/>LLM: strengths, weaknesses, gaps"]
+    SAFE --> REP["Build report<br/>score computed in code"]
+    FIT --> REP
+    REP -->|"analyze mode"| R([Match report])
+    REP -->|"tailor mode"| W["Write resume<br/>LLM rewrites bullets"]
+    W --> G["Guardrail<br/>code checks skills, numbers, sources"]
+    G --> FC["Fact-check<br/>second LLM reviews each claim"]
+    FC -->|"problems found, max 2 tries"| W
+    FC -->|"clean"| OUT([Tailored resume])
+```
+
+The steps run as a **LangGraph** workflow, and each finished step streams to the UI as live progress. If a saved report already matches the same job and profile, the analysis steps are skipped. The AI may reword and reorder, but it can never add skills, jobs or numbers. Plain code enforces that rule, not a prompt.
 
 ## Tech stack
 
-| Part | Tool | Why |
-|---|---|---|
-| API | FastAPI, Pydantic | typed, fast, auto docs at `/docs` |
-| Database | PostgreSQL (Neon) + SQLAlchemy + Alembic | one DB for app data **and** vectors |
-| Vector search | pgvector | no separate vector database to run |
-| LLM | Groq (`gpt-oss-120b`, `gpt-oss-20b`) via LangChain | fast, free tier, swappable in one file |
-| Agents / workflow | LangGraph | parallel steps, conditional routing, retry loops, streaming progress |
-| Embeddings | `all-MiniLM-L6-v2` (local, sentence-transformers) | free, private, no rate limits |
-| Injection defense | Llama Prompt Guard 2 (Groq) | classifier that scores text for hidden instructions |
-| Frontend | React 19, Redux Toolkit Query, React Router, Vite | |
-| Quality | pytest (guardrail unit tests), `evals/` (AI quality numbers), ruff, eslint | |
+- **Backend:** Python, FastAPI, SQLAlchemy, Alembic, JWT auth
+- **Database:** PostgreSQL (Neon) with pgvector
+- **AI:** LangChain, LangGraph, Groq LLMs, fastembed (local embeddings), Llama Prompt Guard
+- **Frontend:** React, Redux Toolkit Query, React Router, Vite
+- **Quality:** pytest, LLM evals, ruff, eslint
 
-## Run it
+## Run locally
 
-```powershell
+```bash
 # Backend
-cd ai-job
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env          # then fill DATABASE_URL, SECRET_KEY, GROQ_API_KEY
-alembic upgrade head            # creates the tables + enables pgvector
-fastapi dev app/main.py         # http://127.0.0.1:8000/docs
+cp .env.example .env        # set DATABASE_URL, SECRET_KEY, GROQ_API_KEY
+alembic upgrade head
+fastapi dev app/main.py     # http://localhost:8000/docs
 
-# Frontend (second terminal)
-cd ai-job/frontend
+# Frontend
+cd frontend
 npm install
-npm run dev                     # http://localhost:5173
+npm run dev                 # http://localhost:5173
 ```
 
-The first AI request after startup can take ~30–60 s while the embedding model loads (it loads in the background at startup).
+## Tests
 
-## Tests and evals
-
-```powershell
-pytest -q                 # guardrail + skill matching unit tests (no API calls, < 1 s)
-python -m evals.run       # runs the real pipeline on fixed cases and prints quality numbers
+```bash
+pytest -q             # unit tests for the guardrail and skill matching
+python -m evals.run   # runs the AI pipeline on sample jobs and reports quality metrics
 ```
-
-Latest eval run (3 cases: good fit, weak fit, prompt-injection JD):
-
-| Metric | Result |
-|---|---|
-| Skill recall (Analyst finds the JD's skills) | 93% |
-| Invented skills in final resumes | **0** |
-| Invented numbers in final resumes | **0** |
-| Prompt injection flagged | yes (score 0.997) |

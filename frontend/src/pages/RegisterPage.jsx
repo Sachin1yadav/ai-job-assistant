@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useRegisterMutation } from '../api';
+import AuthLayout from '../components/AuthLayout';
 import { ErrorBox, Field } from '../components/ui';
 
 export default function RegisterPage() {
@@ -20,7 +21,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="auth">
+    <AuthLayout>
       <form className="card stack" onSubmit={handleSubmit}>
         <h1>Create account</h1>
         <ErrorBox error={error} />
@@ -40,6 +41,6 @@ export default function RegisterPage() {
           Have an account? <Link to="/login">Log in</Link>
         </p>
       </form>
-    </main>
+    </AuthLayout>
   );
 }

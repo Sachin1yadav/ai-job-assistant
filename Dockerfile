@@ -7,14 +7,13 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
 
-# CPU-only PyTorch keeps the image small.
 COPY requirements.txt .
-RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install -r requirements.txt
+RUN pip install -r requirements.txt
 
 USER user
-# Bake the embedding model into the image.
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
+# Bake the embedding model into the image (~90 MB).
+ENV FASTEMBED_CACHE_PATH=/home/user/.cache/fastembed
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2')"
 
 COPY --chown=user . .
 
