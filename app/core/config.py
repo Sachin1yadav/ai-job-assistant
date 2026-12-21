@@ -1,7 +1,11 @@
 """Application settings from environment variables / .env."""
 
+import json
+from typing import Annotated
+
 from dotenv import load_dotenv
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Export .env to os.environ for libraries that read it directly (e.g. LangSmith tracing).
 load_dotenv()
@@ -13,7 +17,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str  # JWT signing key
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    CORS_ORIGINS: list[str] = ["http://localhost:5173"]
+    # Comma-separated URLs or a JSON list.
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
     TEST_DATABASE_URL: str | None = None
 
     # AI
@@ -31,6 +36,16 @@ class Settings(BaseSettings):
 
     # Set automatically by Render; enables the keep-alive self-ping.
     RENDER_EXTERNAL_URL: str | None = None
+
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_origins(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            items = json.loads(value) if value.startswith("[") else value.split(",")
+            return [str(v).strip().strip("'\"").rstrip("/") for v in items if str(v).strip()]
+        return value
 
 
 settings = Settings()
