@@ -1,4 +1,3 @@
-# JSON shapes for the /profile endpoints.
 import uuid
 from datetime import datetime
 
@@ -7,12 +6,10 @@ from pydantic import BaseModel, ConfigDict
 from app.schemas.resume_data import ResumeData
 
 
-# IN: body of PUT /profile  ->  { "data": { "basics": {...}, "skills": [...], ... } }
 class ProfileUpdate(BaseModel):
     data: ResumeData
 
 
-# OUT: what GET /profile and PUT /profile return
 class ProfileOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -20,3 +17,8 @@ class ProfileOut(BaseModel):
     user_id: uuid.UUID
     data: ResumeData
     updated_at: datetime
+
+
+class ProfileImportOut(BaseModel):
+    data: ResumeData  # parsed from the PDF, not saved yet
+    warnings: list[str] = []

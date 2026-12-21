@@ -1,6 +1,6 @@
 # Install: pip install -r requirements.txt
 
-fastapi[standard]==0.165.2   # web framework + uvicorn server + pydantic-settings + email-validator
+fastapi[standard]==0.165.2   # web framework + uvicorn server + pydantic-settings + email-validator + file uploads
 sqlalchemy==2.1.10           # talk to the database with Python classes
 psycopg[binary]==3.3.9       # PostgreSQL driver
 alembic==1.20.1              # create / change tables (migrations)
@@ -8,7 +8,12 @@ pyjwt==2.15.1                # login tokens (JWT)
 pwdlib[argon2]==0.4.2        # hash passwords
 pytest==9.2.0                # tests
 
-# Phase 2 (AI) — add later:
-# google-genai               # Gemini LLM + embeddings
-# pgvector                   # vector column for embeddings
-# pypdf                      # read text from PDF
+# ---- Phase 2: AI ----
+langchain-core==1.9.5        # standard building blocks for LLM apps (messages, tools, structured output)
+langchain-groq==1.2.1        # LangChain wrapper for Groq (fast, free-tier LLM API)
+groq==1.7.0                  # Groq's own client (used for the Prompt Guard check)
+langgraph==1.3.5             # build AI workflows / agents as graphs (nodes, edges, loops)
+langchain-huggingface==1.3.0 # embeddings wrapper
+sentence-transformers==6.3.0 # runs the embedding model locally (pulls in PyTorch, ~1 GB)
+pgvector==0.5.1              # vector column + similarity search in Postgres
+pypdf==7.4.2                 # read text from PDF resumes

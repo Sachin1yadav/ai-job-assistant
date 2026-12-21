@@ -1,8 +1,9 @@
 import { useDispatch, useSelector } from 'react-redux';
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
-import { api, useMeQuery } from './api';
+import { api, useGetAiUsageQuery, useMeQuery } from './api';
 import { loggedOut } from './authSlice';
 import { ErrorBox, Loading } from './components/ui';
+import CoachPage from './pages/CoachPage';
 import JobDetailPage from './pages/JobDetailPage';
 import JobFormPage from './pages/JobFormPage';
 import JobsPage from './pages/JobsPage';
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/jobs/:jobId/edit" element={<JobFormPage />} />
           <Route path="/resumes" element={<ResumesPage />} />
           <Route path="/resumes/:resumeId" element={<ResumeEditorPage />} />
+          <Route path="/coach" element={<CoachPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
 
@@ -59,6 +61,7 @@ function RequireAuth() {
   const dispatch = useDispatch();
   const token = useSelector((state) => state.auth.token);
   const { data: user, isLoading, error } = useMeQuery(undefined, { skip: !token });
+  const { data: usage } = useGetAiUsageQuery(undefined, { skip: !token });
 
   if (!token) return <Navigate to="/login" replace />;
   if (isLoading) return <Loading />;
@@ -77,9 +80,15 @@ function RequireAuth() {
           <NavLink to="/jobs">Jobs</NavLink>
           <NavLink to="/resumes">Resumes</NavLink>
           <NavLink to="/profile">Profile</NavLink>
+          <NavLink to="/coach">Coach</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>
-        <span className="muted">{user?.name}</span>
+        {usage && (
+          <span className="usage" title={`AI actions used today: ${usage.used} of ${usage.limit}. Resets daily.`}>
+            {usage.remaining} AI left today
+          </span>
+        )}
+        <span className="muted user-name">{user?.name}</span>
         <button className="btn" onClick={logout}>
           Log out
         </button>

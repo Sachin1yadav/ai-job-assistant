@@ -60,6 +60,7 @@ export default function JobsPage() {
               <th>Job</th>
               <th>Location</th>
               <th>Status</th>
+              <th>Match</th>
               <th>Added</th>
             </tr>
           </thead>
@@ -74,6 +75,7 @@ export default function JobsPage() {
                 <td>
                   <StatusBadge status={job.status} />
                 </td>
+                <td>{job.match_score != null ? <span className="score-pill">{job.match_score}</span> : <span className="muted">—</span>}</td>
                 <td>{formatDate(job.created_at)}</td>
               </tr>
             ))}

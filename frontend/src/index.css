@@ -9,6 +9,16 @@
   --link: #1f4fd1;
   --focus: #c7d4f5;
   --danger: #c42b1c;
+  /* Status inks (text) and marks. Status is always shown with an icon + label, never color alone. */
+  --good: #006c10;
+  --good-bg: #f2faf4;
+  --good-border: #cde9d5;
+  --warning: #8a5300;
+  --warning-bg: #fdf8ee;
+  --warning-border: #f1e1bf;
+  --critical: #a8251a;
+  --critical-bg: #fdf3f2;
+  --critical-border: #f3d3cf;
   --radius: 6px;
   --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
@@ -37,6 +47,14 @@ h3 {
   margin: 0 0 14px;
   font-size: 15px;
   font-weight: 600;
+}
+h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 p {
   margin: 0;
@@ -466,6 +484,496 @@ form.row > select {
   padding-left: 18px;
 }
 
+
+/* ================================================================
+   AI features (Phase 2)
+   ================================================================ */
+.small {
+  font-size: 13px;
+}
+.warning-box {
+  padding: 10px 12px;
+  color: var(--warning);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+}
+.btn.ghost {
+  border-color: transparent;
+  color: var(--muted);
+}
+.btn.ghost:hover:not(:disabled) {
+  color: var(--text);
+}
+.link-button {
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--link);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+
+/* Navbar: AI actions left today */
+.usage {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+/* Job page: the AI action strip */
+.ai-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ai-bar .row {
+  flex-wrap: wrap;
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  margin-bottom: -1px;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.tabs button:hover {
+  color: var(--text);
+}
+.tabs button.active {
+  color: var(--text);
+  border-bottom-color: var(--ink);
+}
+.tab-count,
+.score-pill {
+  display: inline-block;
+  min-width: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text);
+  background: #f1f1f1;
+  border-radius: 4px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.empty h3 {
+  margin: 0;
+}
+
+/* Live pipeline progress */
+.pipeline h3 {
+  margin-bottom: 2px;
+}
+.steps {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.step.done {
+  color: var(--muted);
+}
+.step.active {
+  font-weight: 500;
+}
+.step-icon {
+  width: 16px;
+  text-align: center;
+  color: var(--good);
+  font-weight: 600;
+}
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0 1px;
+  vertical-align: -2px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Status tag: icon + label */
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid;
+  border-radius: 4px;
+}
+.status-tag.good {
+  color: var(--good);
+  background: var(--good-bg);
+  border-color: var(--good-border);
+}
+.status-tag.warning {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+.status-tag.critical {
+  color: var(--critical);
+  background: var(--critical-bg);
+  border-color: var(--critical-border);
+}
+
+/* Match report: headline */
+.report-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-right: 28px;
+  border-right: 1px solid var(--border);
+}
+.hero-number {
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.hero-number span {
+  margin-left: 2px;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.report-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Meter list: name | bar | figure, bars aligned */
+.meters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meter {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+}
+.meter-label {
+  font-size: 13px;
+  color: #3d3d3d;
+}
+.meter-track {
+  height: 8px;
+  background: #ececec;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  border-radius: 4px;
+}
+.meter-value {
+  font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+div.two-col > .card {
+  height: 100%;
+}
+
+.skill-list,
+.point-list,
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skill-list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.skill-list li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence {
+  margin-top: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.point-list li + li {
+  margin-top: 14px;
+}
+.point-list p {
+  margin-top: 2px;
+}
+.plain-list li {
+  position: relative;
+  padding-left: 16px;
+}
+.plain-list li + li {
+  margin-top: 8px;
+}
+.plain-list li::before {
+  content: '–';
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+}
+.plain-list.numbered {
+  counter-reset: q;
+}
+.plain-list.numbered li {
+  padding-left: 22px;
+  counter-increment: q;
+}
+.plain-list.numbered li::before {
+  content: counter(q) '.';
+}
+.advice {
+  margin: 0;
+}
+.advice > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.advice > div:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.advice dt {
+  font-weight: 600;
+}
+.advice dd {
+  margin: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.chip {
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: #3d3d3d;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.chip.button {
+  cursor: pointer;
+}
+.chip.button:hover {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+/* Resume editor: AI notes */
+.notes summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  cursor: pointer;
+}
+.notes[open] summary {
+  margin-bottom: 16px;
+}
+.notes .two-col {
+  margin-bottom: 12px;
+}
+
+.letter {
+  max-width: 68ch;
+  line-height: 1.7;
+}
+
+/* Coach chat */
+.page.narrow-wide {
+  max-width: 820px;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat h3 {
+  margin: 0;
+}
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 220px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+.chat-empty {
+  margin: auto 0;
+}
+.msg {
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.msg.user {
+  align-self: flex-end;
+  white-space: pre-wrap;
+  background: #f1f1f1;
+}
+.msg.assistant {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+}
+.msg.assistant p + p,
+.msg.assistant p + ul,
+.msg.assistant ul + p,
+.msg.assistant p + ol {
+  margin-top: 8px;
+}
+.msg.assistant ul,
+.msg.assistant ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+.msg.thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.msg-tools {
+  margin-top: 8px !important;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.chat-input textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .two-col,
+  .report-head {
+    grid-template-columns: minmax(0, 1fr); /* plain 1fr can't shrink below long text -> sideways scroll */
+  }
+  .hero {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    padding: 0 0 16px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .meter {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    row-gap: 4px;
+  }
+  .meter-label {
+    grid-column: 1 / -1; /* bar drops under the name on narrow screens */
+  }
+  .advice > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .msg {
+    max-width: 95%;
+  }
+}
+
 /* ---------- Tablet ---------- */
 @media (max-width: 1000px) {
   .editor {
@@ -489,8 +997,14 @@ form.row > select {
     flex: 1;
     padding: 12px 0;
   }
-  .navbar > span {
-    display: none; /* user name */
+  .navbar > .user-name {
+    display: none;
+  }
+  .usage {
+    order: 1;
+  }
+  .navbar > .btn {
+    order: 2;
   }
   .navbar nav {
     order: 3;
@@ -554,6 +1068,7 @@ form.row > select {
   /* Remove (not just hide) everything except the resume, so it starts at the top
      of page 1 with no blank space or blank pages. */
   .navbar,
+  .notes,
   .page > :not(.editor),
   .editor > :not(.resume) {
     display: none !important;

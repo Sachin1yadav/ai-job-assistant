@@ -1,0 +1,10 @@
+.env
+.venv
+.git
+.github
+frontend
+docs
+evals
+tests
+**/__pycache__
+*.md

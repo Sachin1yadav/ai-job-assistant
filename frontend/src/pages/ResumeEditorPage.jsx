@@ -7,6 +7,7 @@ import {
   useLazyGetResumeVersionQuery,
   useUpdateResumeMutation,
 } from '../api';
+import TailoringNotes from '../components/ai/TailoringNotes';
 import ResumeForm from '../components/ResumeForm';
 import ResumePreview from '../components/ResumePreview';
 import { ErrorBox, Loading } from '../components/ui';
@@ -107,6 +108,7 @@ function ResumeEditor({ resume }) {
         </div>
       </div>
 
+      <TailoringNotes report={resume.match_report} jobId={resume.job_id} />
       {loadedVersion && <p className="info-box">Showing v{loadedVersion}. Save to make it the latest version.</p>}
       <ErrorBox error={updateState.error || deleteState.error} />
 
