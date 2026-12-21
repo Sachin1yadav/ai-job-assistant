@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom';
+import { GITHUB_URL } from '../pages/HowItWorksPage';
+
 const FEATURES = [
   ['Match report', 'A 0–100 score with the skills you have, the ones you lack, and proof from your profile.'],
   ['Tailored resume', 'Your real experience, reordered and reworded for the job. Nothing invented.'],
@@ -23,6 +26,13 @@ export default function AuthLayout({ children }) {
             </li>
           ))}
         </ul>
+        <p className="auth-links">
+          <Link to="/how-it-works">How it’s built</Link>
+          <span aria-hidden="true">·</span>
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </p>
       </section>
       <section className="auth-panel">{children}</section>
     </main>

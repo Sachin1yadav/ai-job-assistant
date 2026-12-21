@@ -4,6 +4,7 @@ import { api, useGetAiUsageQuery, useMeQuery } from './api';
 import { loggedOut } from './authSlice';
 import { ErrorBox, Loading } from './components/ui';
 import CoachPage from './pages/CoachPage';
+import HowItWorksPage from './pages/HowItWorksPage';
 import JobDetailPage from './pages/JobDetailPage';
 import JobFormPage from './pages/JobFormPage';
 import JobsPage from './pages/JobsPage';
@@ -18,6 +19,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
+
         <Route element={<PublicOnly />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -82,6 +85,7 @@ function RequireAuth() {
           <NavLink to="/profile">Profile</NavLink>
           <NavLink to="/coach">Coach</NavLink>
           <NavLink to="/settings">Settings</NavLink>
+          <NavLink to="/how-it-works">How it’s built</NavLink>
         </nav>
         {usage && (
           <span className="usage" title={`AI actions used today: ${usage.used} of ${usage.limit}. Resets daily.`}>
