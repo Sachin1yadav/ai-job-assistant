@@ -134,11 +134,16 @@ export const {
 
 // Streams pipeline progress (NDJSON: step* then done | error). Uses fetch because RTK Query can't stream.
 export async function runAiPipeline({ jobId, mode, token, onStep }) {
-  const res = await fetch(`${API_URL}/jobs/${jobId}/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ mode }),
-  });
+  let res;
+  try {
+    res = await fetch(`${API_URL}/jobs/${jobId}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode }),
+    });
+  } catch {
+    throw { status: 'FETCH_ERROR' };
+  }
   if (!res.ok) {
     // Pre-stream failures (404, 429, empty profile) are regular JSON errors.
     const data = await res.json().catch(() => ({}));
@@ -149,7 +154,13 @@ export async function runAiPipeline({ jobId, mode, token, onStep }) {
   const decoder = new TextDecoder();
   let buffer = '';
   for (;;) {
-    const { value, done } = await reader.read();
+    let chunk;
+    try {
+      chunk = await reader.read();
+    } catch {
+      throw { status: 500, data: { detail: 'The connection to the server dropped before the AI finished. Please try again.' } };
+    }
+    const { value, done } = chunk;
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');

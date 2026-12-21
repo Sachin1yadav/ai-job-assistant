@@ -39,6 +39,22 @@ def get_llm(fast: bool = False, effort: str = "low", temperature: float = 0.2) -
     )
 
 
+def provider_error(e: groq.APIError) -> AIError:
+    """User-facing error for a Groq failure. This demo runs on Groq's free tier, so limits are expected."""
+    log.warning("Groq error: %s", str(e)[:300])
+    if isinstance(e, groq.RateLimitError):
+        if "per day" in str(e).lower():
+            return AIError(
+                "Today's free AI quota for this demo has been used up. Please try again later or tomorrow.", 429
+            )
+        return AIError("The AI is busy right now (free-tier rate limit). Please try again in about a minute.", 429)
+    return AIError(
+        "The AI service is temporarily unavailable. This demo uses a free AI tier, so short outages can happen. "
+        "Please try again in a minute.",
+        503,
+    )
+
+
 def ask_json(schema: type[T], system: str, user: str, *, fast: bool = False, effort: str = "low") -> T:
     """Structured output validated against `schema`; one retry on invalid output."""
     llm = get_llm(fast=fast, effort=effort).with_structured_output(schema, method="json_schema")
@@ -53,11 +69,10 @@ def ask_json(schema: type[T], system: str, user: str, *, fast: bool = False, eff
             # BadRequestError: output didn't match the schema
             last_error = e
             log.warning("Structured output failed (attempt %s): %s", attempt + 1, str(e)[:200])
-        except groq.RateLimitError as e:
-            raise AIError("The AI is busy (free tier limit). Please try again in a minute.", 429) from e
         except groq.APIError as e:
-            raise AIError(f"AI provider error: {str(e)[:150]}") from e
-    raise AIError(f"The AI returned an invalid answer. Please try again. ({str(last_error)[:120]})", 502)
+            raise provider_error(e) from e
+    log.warning("Giving up on structured output: %s", str(last_error)[:300])
+    raise AIError("The AI gave an incomplete answer, which happens occasionally with free models. Please try again.", 502)
 
 
 def ask_text(system: str, user: str, *, fast: bool = False, effort: str = "low", temperature: float = 0.4) -> str:
@@ -66,8 +81,6 @@ def ask_text(system: str, user: str, *, fast: bool = False, effort: str = "low",
         response = get_llm(fast=fast, effort=effort, temperature=temperature).invoke(
             [("system", system), ("user", user)]
         )
-    except groq.RateLimitError as e:
-        raise AIError("The AI is busy (free tier limit). Please try again in a minute.", 429) from e
     except groq.APIError as e:
-        raise AIError(f"AI provider error: {str(e)[:150]}") from e
+        raise provider_error(e) from e
     return str(response.content).strip()

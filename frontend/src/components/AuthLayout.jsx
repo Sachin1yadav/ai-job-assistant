@@ -34,7 +34,15 @@ export default function AuthLayout({ children }) {
           </a>
         </p>
       </section>
-      <section className="auth-panel">{children}</section>
+      <section className="auth-panel">
+        <div className="auth-panel-inner">
+          {children}
+          <p className="auth-note">
+            Demo on free hosting and a free AI tier: the first request after a quiet period can take up to a minute, and
+            AI features have daily limits.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

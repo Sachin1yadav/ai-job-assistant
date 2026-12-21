@@ -279,10 +279,63 @@ select {
   justify-content: center;
   padding: 48px 24px;
 }
+.auth-panel-inner {
+  width: 100%;
+  max-width: 380px;
+}
 .auth form {
   width: 100%;
   max-width: 380px;
   padding: 28px;
+}
+.auth-note {
+  margin: 14px 4px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* Backend wake-up / outage banner */
+.server-status {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--warning-bg);
+  border-bottom: 1px solid var(--warning-border);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.server-status.down {
+  background: var(--critical-bg);
+  border-bottom-color: var(--critical-border);
+}
+.server-status .btn {
+  flex: 0 0 auto;
+}
+.spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--warning-border);
+  border-top-color: var(--warning);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 @media (max-width: 860px) {
   .auth {

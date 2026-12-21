@@ -27,7 +27,7 @@ def use_ai_quota(db: Session, user_id: uuid.UUID, cost: int = 1) -> None:
     count = db.scalar(stmt)
     if count > settings.AI_DAILY_LIMIT:
         db.rollback()
-        raise HTTPException(status_code=429, detail=f"Daily AI limit reached ({settings.AI_DAILY_LIMIT}). Try again tomorrow.")
+        raise HTTPException(status_code=429, detail=f"You've used all {settings.AI_DAILY_LIMIT} AI actions for today. The limit keeps this free demo available for everyone. It resets tomorrow.")
     db.commit()
 
 

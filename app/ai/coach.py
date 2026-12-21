@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import prompts
 from app.ai.embeddings import embed_query
-from app.ai.llm import AIError, get_llm
+from app.ai.llm import get_llm, provider_error
 from app.ai.rag import search, sync_profile_items
 from app.ai.safety import wrap
 from app.ai.tailor_graph import compact_profile
@@ -135,10 +135,8 @@ def chat(db: Session, user_id: uuid.UUID, text: str, job: Job | None) -> tuple[s
 
     try:
         result = build_agent(tools).invoke({"messages": messages}, config={"recursion_limit": 10, "run_name": "coach"})
-    except groq.RateLimitError as e:
-        raise AIError("The AI is busy (free tier limit). Please try again in a minute.", 429) from e
     except groq.APIError as e:
-        raise AIError(f"AI provider error: {str(e)[:150]}") from e
+        raise provider_error(e) from e
 
     new_messages = result["messages"][len(messages):]
     used = [call["name"] for m in new_messages if isinstance(m, AIMessage) for call in m.tool_calls]

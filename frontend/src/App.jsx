@@ -2,6 +2,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
 import { api, useGetAiUsageQuery, useMeQuery } from './api';
 import { loggedOut } from './authSlice';
+import ServerStatus from './components/ServerStatus';
 import { ErrorBox, Loading } from './components/ui';
 import CoachPage from './pages/CoachPage';
 import HowItWorksPage from './pages/HowItWorksPage';
@@ -18,6 +19,7 @@ import SettingsPage from './pages/SettingsPage';
 export default function App() {
   return (
     <BrowserRouter>
+      <ServerStatus />
       <Routes>
         <Route path="/how-it-works" element={<HowItWorksPage />} />
 
