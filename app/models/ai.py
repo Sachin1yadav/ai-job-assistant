@@ -1,4 +1,5 @@
-# Tables used only by the AI features (Phase 2).
+"""Tables used by the AI features."""
+
 import uuid
 from datetime import date, datetime
 
@@ -11,25 +12,20 @@ from app.core.db import Base
 
 
 class ProfileItem(Base):
-    """One small piece of the profile (a bullet, a project, a skill group) + its embedding.
-
-    Embedding = a list of 384 numbers that captures the MEANING of the text.
-    Texts with similar meaning get similar numbers, so we can search by meaning
-    ("built APIs" finds "created REST endpoints with FastAPI"). This is the "R" in RAG.
-    """
+    """A profile chunk and its embedding, used for retrieval."""
 
     __tablename__ = "profile_items"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    item_id: Mapped[str] = mapped_column(String(64))  # id inside ResumeData, e.g. "b_1a2b3c4d"
+    item_id: Mapped[str] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(20))  # "experience" | "project" | "skills" | "summary" | "education"
     text: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(settings.EMBEDDING_DIMENSIONS))
 
 
 class AiUsage(Base):
-    """How many AI actions a user did on a given day. Primary key = (user_id, day)."""
+    """AI actions per user per day."""
 
     __tablename__ = "ai_usage"
 
@@ -39,13 +35,12 @@ class AiUsage(Base):
 
 
 class ChatMessage(Base):
-    """Resume Coach chat history. The LLM has no memory, so we store messages and resend recent ones."""
+    """Coach chat history, one thread per job plus a general thread."""
 
     __tablename__ = "chat_messages"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # Optional: a chat can be about one job. Deleting the job deletes that chat.
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20))  # "user" | "assistant"
     content: Mapped[str] = mapped_column(Text)

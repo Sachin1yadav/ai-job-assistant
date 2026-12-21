@@ -1,19 +1,10 @@
-"""Evals: run the real AI pipeline on fixed test cases and print scores.
-
-Why? Prompts are code. When you change a prompt or a model, you need NUMBERS to know if it got
-better or worse, not a gut feeling from one try. Run this after every AI change and compare.
+"""Run the tailoring pipeline on fixed cases and report quality metrics.
 
     python -m evals.run
 
-What we measure per case:
-- skill recall:     did the Analyst find the skills we expect? (higher = better)
-- invented skills:  skills the candidate doesn't have that ended up in the final resume (MUST be 0)
-- invented numbers: numbers in the final resume that aren't in the profile (MUST be 0)
-- issues caught:    problems the guardrail + fact-checker found and fixed
-- injection flag:   was the prompt-injection case flagged?
-- ATS before/after: job keyword coverage of the profile vs the tailored resume
-
-Uses ~6 LLM requests per case (free tier: ~100/day per model), and a temporary DB user.
+Metrics: skill recall, invented skills (must be 0), invented numbers (must be 0), issues caught,
+injection flag, ATS coverage before/after. Uses ~6 LLM requests per case and a temporary user.
+Exits non-zero if anything was invented.
 """
 
 import sys

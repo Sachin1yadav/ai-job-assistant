@@ -1,10 +1,4 @@
-"""Unit tests for the plain-code AI safety parts. No LLM, no database: fast and free.
-
-    pytest -q
-
-We hand-write a "bad" AI draft (invented skill, changed number, fake bullet...) and check the
-guardrail catches and fixes every problem.
-"""
+"""Unit tests for skill matching and the resume guardrail (no LLM, no database)."""
 
 from app.ai.guardrail import check, keyword_coverage
 from app.ai.schemas import JobAnalysis, TailoredDraft
@@ -28,7 +22,7 @@ def make_draft(**overrides) -> TailoredDraft:
     return TailoredDraft.model_validate(base | overrides)
 
 
-# ---------- skills.py ----------
+# skills.py
 
 def test_aliases_match_different_spellings():
     assert normalize("Postgres") == "postgresql"
@@ -47,7 +41,7 @@ def test_numbers_and_key_words():
     assert key_words("Python") == []
 
 
-# ---------- guardrail.py ----------
+# guardrail.py
 
 def test_clean_draft_has_no_issues():
     result = check(make_draft(), profile, MISSING)

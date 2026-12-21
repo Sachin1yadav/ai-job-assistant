@@ -1,6 +1,8 @@
-# The shape of a resume. Used by the profile AND (later) every resume.
-# Read it bottom-up: ResumeData is the whole thing, the classes above are its parts.
-# Each list item has an "id" (any string, e.g. made by the frontend) so React can use it as a key.
+"""Resume document shape, shared by the profile, resumes and the AI pipeline.
+
+Every list item has a stable `id`; tailored bullets reference their origin via `source_id`.
+"""
+
 from pydantic import BaseModel, EmailStr
 
 
@@ -12,7 +14,7 @@ class Link(BaseModel):
 class Bullet(BaseModel):
     id: str
     text: str
-    source_id: str | None = None  # Phase 2: which profile item this came from
+    source_id: str | None = None
 
 
 class Basics(BaseModel):

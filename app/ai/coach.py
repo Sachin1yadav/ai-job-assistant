@@ -1,23 +1,6 @@
-"""Resume Coach: a chat AGENT with tools and memory, built with LangGraph.
+"""Resume coach: a ReAct agent (LangGraph) with read-only tools and windowed chat memory.
 
-What makes it an "agent" (and not just a chatbot)? It DECIDES what to do. We give the LLM a list
-of tools (normal Python functions). For each message it can answer directly, or say
-"call search_my_experience('docker')", read the result, maybe call another tool, then answer.
-This loop is called ReAct (Reason + Act):
-
-        ┌─────────┐   wants a tool?   ┌───────┐
-  ───▶  │  agent  │ ───── yes ──────▶ │ tools │
-        │  (LLM)  │ ◀──── result ──── │       │
-        └─────────┘                   └───────┘
-             │ no: final answer
-             ▼
-            END
-
-Memory: the LLM forgets everything between calls. So we save every message in the
-`chat_messages` table and send the last few back with each new question.
-
-Security: the tools are created per request and only read THIS user's rows (user_id from the
-login token). The LLM can't ask for another user's data because no tool accepts a user id.
+Tools are built per request and closed over the authenticated user's id; none accepts a user id.
 """
 
 import uuid
@@ -40,12 +23,11 @@ from app.ai.tailor_graph import compact_profile
 from app.models import ChatMessage, Job, Profile
 from app.schemas.resume_data import ResumeData
 
-HISTORY_LIMIT = 12  # how many past messages we resend (more = better memory, more tokens)
+HISTORY_LIMIT = 12
 
 
 def make_tools(db: Session, user_id: uuid.UUID) -> list:
-    """Tools = Python functions the LLM may call. The docstring is what the LLM reads to decide
-    when to use each tool, so it must be clear."""
+    """User-scoped tools. Docstrings are the tool descriptions the model sees."""
 
     def load_profile() -> ResumeData | None:
         row = db.scalar(select(Profile).where(Profile.user_id == user_id))
@@ -98,7 +80,7 @@ def make_tools(db: Session, user_id: uuid.UUID) -> list:
 
 
 def job_context(job: Job) -> str:
-    """A job + a short version of its match report, as text for the LLM."""
+    """Job description plus a short match-report summary, as prompt text."""
     parts = [f"JOB: {job.title} at {job.company} (status: {job.status})", wrap("jd", job.description[:3500])]
     a = job.analysis
     if a:
@@ -113,17 +95,17 @@ def job_context(job: Job) -> str:
 
 
 def build_agent(tools: list):
-    """The ReAct loop from the diagram above, as a LangGraph graph."""
-    llm = get_llm(effort="low", temperature=0.4).bind_tools(tools)  # tell the LLM which tools exist
+    """agent <-> tools loop until the model stops calling tools."""
+    llm = get_llm(effort="low", temperature=0.4).bind_tools(tools)
 
     def agent(state: MessagesState) -> dict:
         return {"messages": [llm.invoke(state["messages"])]}
 
-    g = StateGraph(MessagesState)  # MessagesState = state with a "messages" list that new messages get appended to
+    g = StateGraph(MessagesState)
     g.add_node("agent", agent)
-    g.add_node("tools", ToolNode(tools))  # ToolNode runs whatever tool calls the LLM asked for
+    g.add_node("tools", ToolNode(tools))
     g.add_edge(START, "agent")
-    g.add_conditional_edges("agent", tools_condition)  # tool calls -> "tools", plain answer -> END
+    g.add_conditional_edges("agent", tools_condition)
     g.add_edge("tools", "agent")
     return g.compile()
 
@@ -148,12 +130,10 @@ def chat(db: Session, user_id: uuid.UUID, text: str, job: Job | None) -> tuple[s
     for m in history(db, user_id, job.id if job else None, limit=HISTORY_LIMIT):
         messages.append(HumanMessage(m.content) if m.role == "user" else AIMessage(m.content))
     messages.append(HumanMessage(text))
-    # Timestamps set here, not by the database: inside one transaction Postgres now() gives both
-    # messages the SAME time, and then the question and answer could come back in either order.
+    # Set in Python: Postgres now() is per transaction, so both rows would share a timestamp.
     asked_at = datetime.now(UTC)
 
     try:
-        # recursion_limit: max steps, so a confused agent can't loop forever (and burn our quota)
         result = build_agent(tools).invoke({"messages": messages}, config={"recursion_limit": 10, "run_name": "coach"})
     except groq.RateLimitError as e:
         raise AIError("The AI is busy (free tier limit). Please try again in a minute.", 429) from e

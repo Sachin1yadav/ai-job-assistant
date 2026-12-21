@@ -1,4 +1,3 @@
-# MODEL = a database table, written as a Python class. One object = one row.
 import uuid
 from datetime import datetime
 
@@ -13,6 +12,6 @@ class User(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100))
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)  # no duplicates
-    hashed_password: Mapped[str] = mapped_column(String(255))  # never the real password
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    hashed_password: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

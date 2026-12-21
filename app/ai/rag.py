@@ -1,12 +1,4 @@
-"""RAG = Retrieval-Augmented Generation.
-
-1. Retrieve: find the parts of YOUR profile most related to a question (search by meaning).
-2. Augment:  put those parts into the prompt.
-3. Generate: the LLM answers using that real evidence instead of guessing.
-
-Where the vectors live: the `profile_items` table in our normal Postgres database, using the
-pgvector extension. No separate vector database needed (one less service to run and pay for).
-"""
+"""Profile chunking, indexing and vector search (pgvector, table profile_items)."""
 
 import uuid
 from dataclasses import dataclass
@@ -21,17 +13,13 @@ from app.schemas.resume_data import ResumeData
 
 @dataclass
 class Chunk:
-    item_id: str  # id of the bullet / project / skill group inside ResumeData
+    item_id: str  # id within ResumeData
     kind: str
     text: str
 
 
 def profile_to_chunks(profile: ResumeData) -> list[Chunk]:
-    """Split the profile into small, meaningful pieces ("chunks").
-
-    One chunk = one idea (one bullet, one skill group). Small chunks make search precise.
-    We add context to each one ("Backend Dev at Acme: ...") so a bullet still makes sense alone.
-    """
+    """One chunk per bullet / skill group / project, prefixed with its context."""
     chunks: list[Chunk] = []
     if profile.summary.strip():
         chunks.append(Chunk("summary", "summary", f"Summary: {profile.summary.strip()}"))
@@ -54,11 +42,11 @@ def profile_to_chunks(profile: ResumeData) -> list[Chunk]:
 
 
 def sync_profile_items(db: Session, user_id: uuid.UUID, profile: ResumeData) -> int:
-    """Rebuild this user's vectors from their profile. Skips the work if nothing changed."""
+    """Re-index the user's profile; no-op if unchanged."""
     chunks = profile_to_chunks(profile)
     existing = db.execute(select(ProfileItem.item_id, ProfileItem.text).where(ProfileItem.user_id == user_id)).all()
     if sorted((r.item_id, r.text) for r in existing) == sorted((c.item_id, c.text) for c in chunks):
-        return len(chunks)  # already up to date
+        return len(chunks)
 
     vectors = embed_texts([c.text for c in chunks])
     db.execute(delete(ProfileItem).where(ProfileItem.user_id == user_id))
@@ -71,11 +59,7 @@ def sync_profile_items(db: Session, user_id: uuid.UUID, profile: ResumeData) -> 
 
 
 def search(db: Session, user_id: uuid.UUID, query_vector: list[float], limit: int = 3) -> list[tuple[ProfileItem, float]]:
-    """The closest profile items to a query, with similarity 0..1.
-
-    Security: we filter by user_id FIRST, so a search can never return another user's data.
-    `cosine_distance` is pgvector's `<=>` operator: 0 = same meaning. similarity = 1 - distance.
-    """
+    """Nearest profile items for the user, as (item, cosine similarity)."""
     distance = ProfileItem.embedding.cosine_distance(query_vector)
     rows = db.execute(
         select(ProfileItem, distance.label("distance"))

@@ -16,11 +16,10 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 @router.post("", response_model=JobOut, status_code=201)
 def create_job(body: JobCreate, user: CurrentUser, db: DbSession):
-    # model_dump() -> dict, ** spreads it (like {...body} in JS). user_id comes from the token.
     job = Job(**body.model_dump(), user_id=user.id)
     db.add(job)
     db.commit()
-    db.refresh(job)  # load created_at / updated_at that the database filled in
+    db.refresh(job)
     return job
 
 
@@ -32,14 +31,13 @@ def get_jobs(user: CurrentUser, db: DbSession, search: str | None = None, status
     if status:
         query = query.where(Job.status == status)
 
-    if search:  # search: title OR company OR description contains the text, ignoring case
+    if search:
        query = query.where(or_(Job.title.ilike(f"%{search}%"),Job.company.ilike(f"%{search}%"),Job.description.ilike(f"%{search}%")))
 
-    # Pagination: count everything that matches, then return only one page of it.
     page, size = max(page, 1), min(max(size, 1), 50)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     query = query.order_by(Job.created_at.desc()).offset((page - 1) * size).limit(size)
-    items = db.scalars(query).all()  # run it -> list of jobs
+    items = db.scalars(query).all()
     return JobPage(items=items, total=total, page=page, size=size, pages=max(math.ceil(total / size), 1))
 
 
@@ -51,12 +49,11 @@ def get_job(user:CurrentUser,db:DbSession,job_id: uuid.UUID):
         raise HTTPException(status_code=404,detail='job not found')
     detail = JobDetail.model_validate(job)
     if job.analysis:
-        # The report was made for a specific JD + profile. If either changed, tell the UI.
+        # Stale if the JD or profile changed since the report was generated.
         profile = ResumeData.model_validate(get_or_create_profile(db, user).data)
         detail.analysis_stale = job.analysis.get("input_hash") != input_hash(job.description, profile)
     return detail
 
-# UPDATE jobs
 
 @router.patch("/{job_id}",response_model=JobOut)
 def update_job(body:JobUpdate,user:CurrentUser,db:DbSession,job_id: uuid.UUID):
@@ -81,4 +78,4 @@ def delete_job(user:CurrentUser,db:DbSession,job_id:uuid.UUID):
 
     db.delete(job)
     db.commit()
-    return Response(status_code=204)  # 204 = done, empty body
+    return Response(status_code=204)

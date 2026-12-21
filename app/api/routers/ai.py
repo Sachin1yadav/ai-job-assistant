@@ -1,5 +1,4 @@
-# AI endpoints (Phase 2). Each one: check the job is MINE -> count it in the daily limit -> run the AI.
-# The AI logic itself lives in app/ai/. These functions only handle HTTP + database.
+"""AI endpoints: ownership check -> daily quota -> pipeline (logic lives in app/ai)."""
 import json
 import logging
 import uuid
@@ -36,7 +35,7 @@ def load_profile(db, user: User) -> ResumeData:
 
 
 def save_tailored(db: Session, user_id: uuid.UUID, job: Job, resume_data: ResumeData, report: dict) -> Resume:
-    """Save the AI resume as a NEW resume (version 1) linked to the job. The job keeps the plain report."""
+    """Store the tailored resume as a new resume (v1) linked to the job."""
     data = resume_data.model_dump(mode="json")
     job.analysis = {k: v for k, v in report.items() if k != "tailoring"}
     resume = Resume(user_id=user_id, job_id=job.id, title=f"{job.title} — {job.company} (AI)", data=data, match_report=report)
@@ -48,11 +47,10 @@ def save_tailored(db: Session, user_id: uuid.UUID, job: Job, resume_data: Resume
     return resume
 
 
-# ---------- Match report ----------
 
 @router.post("/jobs/{job_id}/analyze")
 def analyze_job(job_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
-    """Score + strengths + weaknesses + missing skills + tips. Saved on the job."""
+    """Generate and store the match report on the job."""
     job = get_owned_or_404(db, Job, job_id, user)
     profile = load_profile(db, user)
     with ai_action(db, user):
@@ -62,11 +60,10 @@ def analyze_job(job_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
     return report
 
 
-# ---------- Tailored resume ----------
 
 @router.post("/jobs/{job_id}/tailor", response_model=ResumeOut, status_code=201)
 def tailor_resume(job_id: uuid.UUID, user: CurrentUser, db: DbSession):
-    """Run the full pipeline and save the result as a new resume."""
+    """Generate a tailored resume and store it as a new resume."""
     job = get_owned_or_404(db, Job, job_id, user)
     profile = load_profile(db, user)
     with ai_action(db, user):
@@ -74,7 +71,6 @@ def tailor_resume(job_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return save_tailored(db, user.id, job, resume_data, report)
 
 
-# ---------- Same two actions, with live progress (used by the frontend) ----------
 
 class RunIn(BaseModel):
     mode: Literal["analyze", "tailor"]
@@ -82,25 +78,17 @@ class RunIn(BaseModel):
 
 @router.post("/jobs/{job_id}/run")
 def run_with_progress(job_id: uuid.UUID, body: RunIn, user: CurrentUser, db: DbSession):
-    """Streams one JSON object per line (NDJSON) while the LangGraph pipeline runs:
-
-        {"type": "step", "node": "analyze_jd"}
-        {"type": "step", "node": "retrieve_evidence"}
-        ...
-        {"type": "done", "report": {...}}            (mode = analyze)
-        {"type": "done", "resume_id": "..."}         (mode = tailor)
-        {"type": "error", "detail": "..."}           (if something failed)
-    """
-    get_owned_or_404(db, Job, job_id, user)  # 404 if it's not my job
+    """Run the pipeline, streaming NDJSON events: step, done (report | resume_id) or error."""
+    get_owned_or_404(db, Job, job_id, user)
     profile = load_profile(db, user)
-    use_ai_quota(db, user.id)  # checked BEFORE streaming starts, so a 429 is a normal HTTP error
+    use_ai_quota(db, user.id)  # before streaming, so 429 is a normal response
     user_id = user.id
 
     def line(obj: dict) -> str:
         return json.dumps(obj) + "\n"
 
     def events():
-        # The generator runs after the endpoint returned, so it uses its own DB session.
+        # Runs after the request session is closed.
         with SessionLocal() as s:
             job_row = s.get(Job, job_id)
             try:
@@ -130,7 +118,6 @@ def run_with_progress(job_id: uuid.UUID, body: RunIn, user: CurrentUser, db: DbS
     return StreamingResponse(events(), media_type="application/x-ndjson")
 
 
-# ---------- Cover letter ----------
 
 class CoverLetterOut(BaseModel):
     cover_letter: str
@@ -147,11 +134,10 @@ def cover_letter(job_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return CoverLetterOut(cover_letter=text)
 
 
-# ---------- Resume Coach chat ----------
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    job_id: uuid.UUID | None = None  # chat about one job, or a general chat
+    job_id: uuid.UUID | None = None  # None = general thread
 
 
 class ChatMessageOut(BaseModel):
@@ -161,7 +147,7 @@ class ChatMessageOut(BaseModel):
 
 class ChatOut(BaseModel):
     answer: str
-    tools_used: list[str]  # shown in the UI ("looked at: your profile, job details")
+    tools_used: list[str]
 
 
 @router.get("/coach/messages", response_model=list[ChatMessageOut])
@@ -187,9 +173,8 @@ def clear_messages(user: CurrentUser, db: DbSession, job_id: uuid.UUID | None = 
     return Response(status_code=204)
 
 
-# ---------- Usage ----------
 
 @router.get("/ai/usage")
 def ai_usage(user: CurrentUser, db: DbSession) -> dict:
-    """How many AI actions are left today (shown in the navbar)."""
+    """Today's AI usage and limit."""
     return usage_today(db, user.id)

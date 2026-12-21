@@ -1,8 +1,4 @@
-"""Fixed test data for evals (and for trying the app). One profile, several job descriptions.
-
-Each case says which skills we EXPECT the Analyst to find, and which skills the candidate
-does NOT have (they must never appear in the tailored resume).
-"""
+"""Eval fixtures: one profile and job descriptions with expected and forbidden skills."""
 
 PROFILE = {
     "basics": {

@@ -1,42 +1,8 @@
-"""The main AI pipeline, built with LangGraph.
+"""LangGraph pipeline: JD analysis -> evidence retrieval -> fit report -> tailored resume.
 
-What is LangGraph? A library for building AI workflows as a GRAPH:
-- nodes = steps (plain Python functions; some call an LLM, some don't)
-- edges = which step runs next (can be conditional, can loop, can run steps in parallel)
-- state = one dict every node reads from and writes to (like a Redux store for the workflow)
-
-Why a graph instead of one big prompt? Each step does ONE small job, so each prompt is short
-and focused (better answers, fewer tokens), each step can be tested alone, and we can add
-logic between AI steps: plain-code checks, retries, skipping work we already did.
-
-The graph (each box is one "agent" or step):
-
-                 ┌──────────────┐
-      START ───▶ │ safety_check │ ─────────────────────────────┐   (runs in parallel
-        │        └──────────────┘                              │    with the analysis)
-        │        ┌────────────┐    ┌───────────────────┐       ▼
-        ├──────▶ │ analyze_jd │ ─▶ │ retrieve_evidence │ ─▶ assess_fit ─▶ build_report
-        │        └────────────┘    └───────────────────┘    LLM (big)      plain code
-        │          LLM (small)       RAG, no LLM                               │
-        │                                        mode == "analyze"? ── yes ──▶ END
-        │                                                                      │ no
-        │  saved report for the same JD + profile?                             ▼
-        └──────────────────────────────────────────────────────────▶ ┌──────────────┐
-                                                                      │ write_resume │ ◀──┐
-                                                                      └──────────────┘    │
-                                                                         LLM (big)        │ problems found
-                                                                             ▼            │ and tries < 2:
-                                                                      ┌───────────┐       │ retry, with the
-                                                                      │ guardrail │       │ list of problems
-                                                                      └───────────┘       │ as feedback
-                                                                       plain code         │ ("self-correction")
-                                                                             ▼            │
-                                                                      ┌────────────┐      │
-                                                                      │ fact_check │ ─────┘
-                                                                      └────────────┘
-                                                                       LLM (small) judge
-                                                                             ▼
-                                                                         finalize ─▶ END
+safety_check runs in parallel with analysis. In "tailor" mode the writer output passes a code
+guardrail and an LLM fact-check, retrying with feedback up to MAX_WRITER_ATTEMPTS.
+A saved report for the same JD + profile skips the analysis nodes.
 """
 
 import hashlib
@@ -67,22 +33,19 @@ from app.ai.skills import contains_skill, key_words
 from app.schemas.resume_data import ResumeData
 
 MAX_WRITER_ATTEMPTS = 2
-# Similarity (0..1) above which related experience counts as "partial" evidence for a skill.
-# Tuned by hand for all-MiniLM-L6-v2 on our eval data: real matches score ~0.45+,
-# unrelated items up to ~0.38. Change the embedding model -> re-tune this.
+# Tuned for all-MiniLM-L6-v2: real matches score ~0.45+, unrelated items up to ~0.38.
+# Re-tune when changing the embedding model.
 PARTIAL_MATCH_SIMILARITY = 0.45
 
 
 class TailorState(TypedDict, total=False):
-    # ---- inputs ----
     mode: Literal["analyze", "tailor"]
     user_id: uuid.UUID
     job_title: str
     company: str
     jd_text: str
     profile: ResumeData
-    cached_report: dict | None  # a saved report for the same JD + profile (skips the analysis steps)
-    # ---- filled in by the nodes ----
+    cached_report: dict | None
     injection_score: float | None
     job: JobAnalysis
     skills: list[SkillMatch]
@@ -91,24 +54,24 @@ class TailorState(TypedDict, total=False):
     draft: TailoredDraft
     resume: ResumeData
     attempts: int
-    issues: list[str]  # issues from the LAST guardrail run (feedback for the next writer try)
-    # Annotated[..., operator.add] = a "reducer": new values are APPENDED instead of replacing.
+    issues: list[str]  # latest run only; fed back to the writer
+    # Accumulated across retries.
     all_issues: Annotated[list[str], operator.add]
 
 
 def _db(config: RunnableConfig) -> Session:
-    """The DB session is passed in `config` (not in state): state should hold data, not connections."""
+    """DB session lives in config, not state: state holds data only."""
     return config["configurable"]["db"]
 
 
 def input_hash(jd_text: str, profile: ResumeData) -> str:
-    """Same JD + same profile = same hash. Used to reuse a saved report instead of paying again."""
+    """Cache key for a saved report."""
     raw = jd_text.strip() + "|" + profile.model_dump_json()
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def compact_profile(profile: ResumeData) -> str:
-    """The profile as short text with ids. Shorter than JSON = fewer tokens (we have 8k/minute)."""
+    """Token-efficient text form of the profile, keeping item ids."""
     lines = [f"Name: {profile.basics.name}", f"Headline: {profile.basics.headline or '-'}", f"Summary: {profile.summary or '-'}"]
     lines.append("Skills: " + "; ".join(f"{g.group}: {', '.join(g.items)}" for g in profile.skills))
     for e in profile.experience:
@@ -123,18 +86,13 @@ def compact_profile(profile: ResumeData) -> str:
     return "\n".join(lines)
 
 
-# =====================================================================
-# Nodes. Each one takes the state and returns ONLY the keys it changes.
-# =====================================================================
-
-
 def safety_check(state: TailorState) -> dict:
-    """Layer 2 of the injection defense (see safety.py). Never blocks, only flags."""
+    """Flags (never blocks) likely prompt injection in the JD."""
     return {"injection_score": injection_score(state["jd_text"])}
 
 
 def analyze_jd(state: TailorState) -> dict:
-    """Agent 1, the Analyst: JD text -> structured requirements. Small, fast model is enough."""
+    """JD text -> structured requirements."""
     job = ask_json(
         JobAnalysis,
         prompts.ANALYST,
@@ -145,25 +103,17 @@ def analyze_jd(state: TailorState) -> dict:
 
 
 def retrieve_evidence(state: TailorState, config: RunnableConfig) -> dict:
-    """Agent 2, the Retriever (RAG, no LLM): for every skill the job wants, find proof in the profile.
+    """Hybrid search for evidence of each required skill. First match wins:
 
-    "Hybrid search" = keyword search + vector search together. Each one covers the other's weak spot:
-    - keywords are exact but miss synonyms ("REST APIs" vs "built endpoints")
-    - vectors understand meaning but a small model misses acronyms and rare tools ("RAG", "LangGraph")
-
-    Per skill, first match wins:
-    1. strong:  the profile names the skill        ("Postgres" == "PostgreSQL" via aliases)
-    2. partial: the profile names its key word     ("RAG pipelines" -> "RAG chatbot")
-    3. partial: a profile item is close in meaning (pgvector similarity >= PARTIAL_MATCH_SIMILARITY)
-    4. missing
+    strong (exact name/alias) -> partial (key word) -> partial (vector similarity) -> missing.
     """
     db, profile, job = _db(config), state["profile"], state["job"]
-    sync_profile_items(db, state["user_id"], profile)  # make sure the vectors match the current profile
+    sync_profile_items(db, state["user_id"], profile)
     text = profile_text(profile)
     chunks = profile_to_chunks(profile)
 
     wanted = [(s, "must") for s in job.must_have_skills] + [(s, "nice") for s in job.nice_to_have_skills]
-    vectors = embed_texts([f"Experience with {skill}" for skill, _ in wanted])  # one batch = fast
+    vectors = embed_texts([f"Experience with {skill}" for skill, _ in wanted])
 
     def keyword_evidence(test) -> list[dict]:
         return [{"item_id": c.item_id, "kind": c.kind, "text": c.text, "similarity": None} for c in chunks if test(c.text)][:2]
@@ -176,7 +126,7 @@ def retrieve_evidence(state: TailorState, config: RunnableConfig) -> dict:
         elif words and any(contains_skill(text, w) for w in words):
             status, evidence = "partial", keyword_evidence(lambda t, ws=words: any(contains_skill(t, w) for w in ws))
         else:
-            hits = search(db, state["user_id"], vector, limit=2)  # vector search in Postgres (pgvector)
+            hits = search(db, state["user_id"], vector, limit=2)
             close = [(item, sim) for item, sim in hits if sim >= PARTIAL_MATCH_SIMILARITY]
             status = "partial" if close else "missing"
             evidence = [{"item_id": i.item_id, "kind": i.kind, "text": i.text, "similarity": sim} for i, sim in close]
@@ -185,7 +135,7 @@ def retrieve_evidence(state: TailorState, config: RunnableConfig) -> dict:
 
 
 def assess_fit(state: TailorState) -> dict:
-    """Agent 3, the Reviewer: honest strengths, weaknesses, gaps and tips, based on the evidence."""
+    """Strengths, weaknesses, gaps and tips grounded in the evidence table."""
     table = "\n".join(
         f"- {m.skill} ({m.importance}): {m.status.upper()}"
         + (f" | evidence: {m.evidence[0].text[:140]}" if m.evidence else "")
@@ -202,12 +152,7 @@ def assess_fit(state: TailorState) -> dict:
 
 
 def build_report(state: TailorState) -> dict:
-    """Plain code: combine everything into one report with a score anyone can recompute.
-
-    score = 75% must-have coverage + 25% nice-to-have coverage
-    where a "strong" skill counts 1, "partial" counts 0.5, "missing" counts 0.
-    We compute the score in code (not by asking the LLM for a number) so it's consistent and explainable.
-    """
+    """Deterministic score: 75% must-have + 25% nice-to-have coverage (strong=1, partial=0.5)."""
     skills = state["skills"]
 
     def coverage(importance: str) -> float | None:
@@ -243,13 +188,13 @@ def build_report(state: TailorState) -> dict:
 
 
 def write_resume(state: TailorState) -> dict:
-    """Agent 4, the Writer: reorder and rephrase the profile for this job. Big model, more thinking."""
+    """Reorder and rephrase the profile for the target job."""
     report = MatchReport.model_validate(state.get("report") or state["cached_report"])
     relevant = [m.skill for m in report.skills if m.status != "missing"]
     missing = [m.skill for m in report.skills if m.status == "missing"]
 
     feedback = ""
-    if state.get("issues"):  # this is a retry: tell the Writer exactly what was wrong last time
+    if state.get("issues"):
         feedback = "\n\nYOUR PREVIOUS DRAFT BROKE THESE RULES. Fix them:\n" + "\n".join(f"- {i}" for i in state["issues"])
 
     user = (
@@ -265,7 +210,7 @@ def write_resume(state: TailorState) -> dict:
 
 
 def guardrail(state: TailorState) -> dict:
-    """Plain-code check of the Writer's draft (see guardrail.py)."""
+    """Deterministic checks on the draft (see guardrail.py)."""
     report = MatchReport.model_validate(state.get("report") or state["cached_report"])
     missing = [m.skill for m in report.skills if m.status == "missing"]
     result = check(state["draft"], state["profile"], missing)
@@ -273,13 +218,10 @@ def guardrail(state: TailorState) -> dict:
 
 
 def fact_check(state: TailorState) -> dict:
-    """Agent 5, the Fact-checker (LLM as a judge). The code guardrail catches invented skills and
-    numbers, but not invented CLAIMS ("led the team", "microservices", copying the job's duties).
-    A second model compares each rewrite with its original and flags anything unsupported.
-    Flagged items are reverted to the original text, and the list goes back to the Writer."""
+    """LLM-as-judge for unsupported claims the guardrail can't detect. Flagged items are reverted."""
     resume, profile = state["resume"], state["profile"]
     originals = {b.id: b.text for e in profile.experience + profile.projects for b in e.bullets}
-    # Context per bullet, so "LangChain" isn't flagged when it's in the project's tech list.
+    # Per-bullet context avoids flagging tech listed on the project itself.
     context = {b.id: f"{e.role} at {e.company}" for e in profile.experience for b in e.bullets}
     context |= {b.id: f"project {p.name}, tech: {', '.join(p.tech) or '-'}" for p in profile.projects for b in p.bullets}
     pairs = [
@@ -302,7 +244,6 @@ def fact_check(state: TailorState) -> dict:
         return {}
     issues = [f"Unsupported claim in {'bullet ' + i if i.startswith('b') else i}: {reason}" for i, reason in bad.items()]
 
-    # Fix: put the original (true) text back for everything the checker flagged.
     def revert(entry):
         bullets = [b.model_copy(update={"text": originals[b.source_id]}) if b.source_id in bad else b for b in entry.bullets]
         return entry.model_copy(update={"bullets": bullets})
@@ -313,12 +254,11 @@ def fact_check(state: TailorState) -> dict:
         "experience": [revert(e) for e in resume.experience],
         "projects": [revert(p) for p in resume.projects],
     })
-    # Add to the guardrail's issues, so the retry router sees both lists.
     return {"resume": fixed, "issues": state.get("issues", []) + issues, "all_issues": issues}
 
 
 def finalize(state: TailorState) -> dict:
-    """Attach the tailoring details (what changed, what the guardrail caught, ATS before/after)."""
+    """Attach change notes, caught issues and ATS coverage before/after."""
     report = dict(state.get("report") or state["cached_report"])
     job = JobAnalysis.model_validate(report["job"])
     report["tailoring"] = {
@@ -330,15 +270,10 @@ def finalize(state: TailorState) -> dict:
     return {"report": report}
 
 
-# =====================================================================
-# Routing functions: look at the state, return the name of the next node.
-# =====================================================================
-
-
 def route_start(state: TailorState) -> list[str]:
     if state["mode"] == "tailor" and state.get("cached_report"):
-        return ["write_resume"]  # the analysis is already done and saved: skip straight to writing
-    return ["safety_check", "analyze_jd"]  # a list = run both in parallel
+        return ["write_resume"]
+    return ["safety_check", "analyze_jd"]  # parallel
 
 
 def route_after_fit(state: TailorState) -> str:
@@ -347,8 +282,8 @@ def route_after_fit(state: TailorState) -> str:
 
 def route_after_checks(state: TailorState) -> str:
     if state["issues"] and state["attempts"] < MAX_WRITER_ATTEMPTS:
-        return "retry"  # self-correction loop: the Writer gets the list of issues and tries again
-    return "finalize"  # clean, or out of tries (issues are already fixed by the guardrail anyway)
+        return "retry"
+    return "finalize"  # remaining issues were already reverted
 
 
 def build_graph():
@@ -369,7 +304,7 @@ def build_graph():
     g.add_conditional_edges(START, route_start, ["safety_check", "analyze_jd", "write_resume"])
     g.add_edge("analyze_jd", "retrieve_evidence")
     g.add_edge("retrieve_evidence", "assess_fit")
-    # A list of sources = wait for ALL of them (join). safety_check ran in parallel, meet here.
+    # Join: wait for both parallel branches.
     g.add_edge(["assess_fit", "safety_check"], "build_report")
     g.add_conditional_edges("build_report", route_after_fit, {"done": END, "write": "write_resume"})
     g.add_edge("write_resume", "guardrail")
@@ -379,42 +314,32 @@ def build_graph():
     return g.compile()
 
 
-graph = build_graph()  # compiled once when the app starts, reused for every request
-
-
-# =====================================================================
-# What the routers call
-# =====================================================================
+graph = build_graph()
 
 
 def _inputs(mode: str, user_id: uuid.UUID, job, profile: ResumeData) -> dict:
     state = {"mode": mode, "user_id": user_id, "job_title": job.title, "company": job.company,
              "jd_text": job.description, "profile": profile}
     if mode == "tailor":
-        # Reuse the saved match report if it was made for this exact JD + profile (saves 2 LLM calls).
         same = job.analysis and job.analysis.get("input_hash") == input_hash(job.description, profile)
         state["cached_report"] = job.analysis if same else None
     return state
 
 
 def run_analysis(db: Session, user_id: uuid.UUID, job, profile: ResumeData) -> dict:
-    """Match report only (score, strengths, weaknesses, gaps). 2 LLM calls."""
+    """Match report only."""
     state = graph.invoke(_inputs("analyze", user_id, job, profile), config={"configurable": {"db": db}})
     return state["report"]
 
 
 def run_tailoring(db: Session, user_id: uuid.UUID, job, profile: ResumeData) -> tuple[ResumeData, dict]:
-    """Full pipeline: report (reused if saved) + tailored resume. 2-6 LLM calls."""
+    """Match report (reused if cached) plus tailored resume."""
     state = graph.invoke(_inputs("tailor", user_id, job, profile), config={"configurable": {"db": db}})
     return state["resume"], state["report"]
 
 
 def stream_pipeline(db: Session, user_id: uuid.UUID, job, profile: ResumeData, mode: str):
-    """Same as above, but yields progress while it runs, so the UI can show each step live.
-
-    Yields ("step", node_name) after each node finishes, then ("result", final_state).
-    stream_mode: "updates" = what each node just changed, "values" = the full state after each step.
-    """
+    """Yield ("step", node) as each node finishes, then ("result", final_state)."""
     final = None
     for kind, chunk in graph.stream(
         _inputs(mode, user_id, job, profile), config={"configurable": {"db": db}}, stream_mode=["updates", "values"]
@@ -428,6 +353,6 @@ def stream_pipeline(db: Session, user_id: uuid.UUID, job, profile: ResumeData, m
 
 
 def graph_diagram() -> str:
-    """The graph as a Mermaid diagram (shown in the docs). LangGraph draws it for us."""
+    """Mermaid diagram of the graph."""
     return graph.get_graph().draw_mermaid()
 

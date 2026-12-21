@@ -1,4 +1,4 @@
-// Shows the AI match report (shape: MatchReport in app/ai/schemas.py).
+// Renders a MatchReport (app/ai/schemas.py).
 import { formatDate } from '../../utils';
 
 const VERDICTS = {
@@ -24,7 +24,7 @@ export function StatusTag({ tone, icon, label }) {
   );
 }
 
-// One row of a meter list: name, bar, figure. value is 0-100, or null for "not applicable".
+// value: 0-100, or null for not applicable.
 export function Meter({ label, value, hint }) {
   return (
     <div className="meter" title={hint}>

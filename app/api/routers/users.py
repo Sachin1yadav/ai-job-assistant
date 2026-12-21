@@ -1,4 +1,4 @@
-# Account endpoints: /api/v1/users/me. Change name, change password, delete account.
+"""Account management for the current user."""
 from fastapi import APIRouter, HTTPException, Response
 
 from app.api.deps import CurrentUser, DbSession
@@ -25,7 +25,7 @@ def change_password(body: PasswordChange, user: CurrentUser, db: DbSession):
     return Response(status_code=204)
 
 
-# Deletes the user. ON DELETE CASCADE in the tables removes their profile, jobs, resumes, chats...
+# Child rows are removed by ON DELETE CASCADE.
 @router.delete("/me", status_code=204)
 def delete_me(user: CurrentUser, db: DbSession):
     db.delete(user)

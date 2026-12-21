@@ -2,10 +2,7 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { api, runAiPipeline } from '../../api';
 
-// Runs the backend AI pipeline for one job and keeps track of the steps as they finish.
-//   const ai = useAiRun(jobId);
-//   await ai.run('analyze')  or  await ai.run('tailor')
-//   ai.running, ai.steps (node names, in order), ai.error
+// Runs the AI pipeline for a job and tracks completed steps: run('analyze' | 'tailor').
 export function useAiRun(jobId) {
   const dispatch = useDispatch();
   const token = useSelector((state) => state.auth.token);
@@ -26,7 +23,6 @@ export function useAiRun(jobId) {
       setState((s) => ({ ...s, running: false, error }));
       return null;
     } finally {
-      // The job (report), resumes and daily usage changed: refetch them.
       dispatch(api.util.invalidateTags(['Job', 'Resume', 'Usage']));
     }
   }

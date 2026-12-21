@@ -1,5 +1,4 @@
-# All tables in one place, so other files can do:  from app.models import User, Profile
-# Alembic also imports this to find every table. New model? Add it here.
+# Import every model here so Alembic autogenerate sees all tables.
 from app.models.ai import AiUsage, ChatMessage, ProfileItem
 from app.models.job import Job
 from app.models.profile import Profile

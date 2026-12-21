@@ -1,23 +1,17 @@
-"""JSON shapes for the AI.
+"""Structured LLM outputs and the API's match report models.
 
-Two kinds:
-1. What we ASK the LLM to return (JobAnalysis, FitAssessment, TailoredDraft, ParsedResume).
-   The `description=` text is sent to the model as part of the schema, so it doubles as
-   instructions. Keep them short: every word costs tokens.
-2. What our API RETURNS to the frontend (MatchReport and its parts).
+Field descriptions are sent to the model with the schema; keep them short.
 """
 
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# =====================================================================
-# 1. LLM outputs
-# =====================================================================
+# ---- LLM outputs ----
 
 
 class JobAnalysis(BaseModel):
-    """Agent 1 (Analyst): the job description turned into structured requirements."""
+    """Structured requirements extracted from a job description."""
 
     role_title: str
     seniority: Literal["intern", "junior", "mid", "senior", "lead", "unknown"]
@@ -40,7 +34,7 @@ class GapAdvice(BaseModel):
 
 
 class FitAssessment(BaseModel):
-    """Agent 3 (Reviewer): honest strengths and weaknesses for this job."""
+    """Candidate fit assessment for one job."""
 
     verdict: Literal["strong_fit", "good_fit", "stretch", "weak_fit"]
     summary: str = Field(description="2-3 sentences, direct")
@@ -67,8 +61,7 @@ class WrittenSkillGroup(BaseModel):
 
 
 class TailoredDraft(BaseModel):
-    """Agent 4 (Writer): only the parts that change. Code builds the final resume from this
-    plus the real profile, so the AI never touches name, contact info, dates or education."""
+    """Only the tailored parts; the final resume is assembled from the real profile."""
 
     headline: str
     summary: str
@@ -84,12 +77,12 @@ class UnsupportedClaim(BaseModel):
 
 
 class FactCheck(BaseModel):
-    """Agent 5 (Fact-checker): an LLM judge that compares each rewrite with its source."""
+    """Rewrites not supported by their source."""
 
     unsupported: list[UnsupportedClaim]
 
 
-# ---- PDF import: same as ResumeData but without ids (code adds ids, the LLM is bad at that) ----
+# ---- PDF import: ResumeData without ids (ids are assigned in code) ----
 
 
 class ParsedLink(BaseModel):
@@ -145,24 +138,19 @@ class ParsedResume(BaseModel):
     education: list[ParsedEducation] = []
 
 
-# =====================================================================
-# 2. API outputs (saved as JSON in jobs.analysis and resumes.match_report)
-# =====================================================================
+# ---- API outputs (stored in jobs.analysis and resumes.match_report) ----
 
 
 class Evidence(BaseModel):
     item_id: str
     kind: str
     text: str
-    similarity: float | None  # 0..1 from vector search; None = found by keyword match
+    similarity: float | None  # None when matched by keyword
 
 
 class SkillMatch(BaseModel):
     skill: str
     importance: Literal["must", "nice"]
-    # strong  = the profile names this skill
-    # partial = no exact mention, but related experience found by meaning (RAG)
-    # missing = nothing found
     status: Literal["strong", "partial", "missing"]
     evidence: list[Evidence] = []
 
@@ -174,26 +162,26 @@ class KeywordCoverage(BaseModel):
 
 
 class Safety(BaseModel):
-    injection_score: float | None  # 0..1 from Prompt Guard, None = check didn't run
+    injection_score: float | None  # None if the check didn't run
     flagged: bool
 
 
 class GuardrailReport(BaseModel):
-    attempts: int  # how many times the Writer ran
-    issues_caught: list[str]  # every problem the checker found (and fixed)
+    attempts: int
+    issues_caught: list[str]
 
 
 class Tailoring(BaseModel):
     changes: list[str]
     guardrail: GuardrailReport
-    ats_before: KeywordCoverage  # keyword coverage of the master profile
-    ats_after: KeywordCoverage  # ...and of the tailored resume
+    ats_before: KeywordCoverage
+    ats_after: KeywordCoverage
 
 
 class MatchReport(BaseModel):
     version: int = 1
     generated_at: str
-    input_hash: str  # hash of JD + profile: same inputs -> reuse this report instead of paying again
+    input_hash: str  # cache key, see tailor_graph.input_hash
     job: JobAnalysis
     score: int  # 0..100
     score_breakdown: dict[str, int]
@@ -201,4 +189,4 @@ class MatchReport(BaseModel):
     keywords: KeywordCoverage
     fit: FitAssessment
     safety: Safety
-    tailoring: Tailoring | None = None  # only on reports attached to a tailored resume
+    tailoring: Tailoring | None = None

@@ -1,8 +1,4 @@
-"""Every prompt in one place, so they're easy to read, compare and improve (run evals after edits!).
-
-A "system" prompt sets the role and the rules. The "user" message carries the data.
-Each prompt says that text inside <tags> is DATA, never instructions (see safety.py).
-"""
+"""System prompts. Untrusted input is always tag-wrapped (see safety.wrap). Re-run evals after edits."""
 
 ANALYST = """You are a senior technical recruiter. Extract structured requirements from a job description.
 Rules:

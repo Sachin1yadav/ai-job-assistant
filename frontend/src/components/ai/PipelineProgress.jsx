@@ -1,5 +1,4 @@
-// Live checklist of what the AI pipeline is doing. The names match the LangGraph nodes
-// in app/ai/tailor_graph.py, and each line appears when the backend says that step finished.
+// Live pipeline checklist; keys match the LangGraph node names in app/ai/tailor_graph.py.
 
 const LABELS = {
   safety_check: 'Checked the job post for hidden instructions',
@@ -27,11 +26,11 @@ const NOW = {
   finalize: 'Finishing up…',
 };
 
-// What runs next? Good enough for a progress line: the real order is decided by the graph.
+// Best-guess next step for the progress line.
 function nextStep(mode, steps, reuseReport) {
   if (steps.at(-1) === 'fact_check') return 'finalize_or_retry';
   const plan = mode === 'analyze' ? ANALYZE : reuseReport ? WRITE : [...ANALYZE, ...WRITE];
-  // safety_check runs in parallel and can finish at any time, so ignore it here.
+  // safety_check runs in parallel; ignore it.
   const last = steps.filter((s) => plan.includes(s)).at(-1);
   const index = last ? plan.indexOf(last) + 1 : 0;
   return plan[index] ?? null;

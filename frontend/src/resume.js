@@ -1,5 +1,4 @@
-// Helpers for ResumeData — the one shape used by the profile and every resume.
-// See docs/01-system-design.md §5.
+// ResumeData helpers shared by the profile and resume editors.
 
 export const newId = (prefix) => `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
 

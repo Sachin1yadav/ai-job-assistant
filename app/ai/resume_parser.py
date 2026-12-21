@@ -1,9 +1,4 @@
-"""PDF resume -> profile (ResumeData).
-
-Steps: read the PDF text (pypdf) -> LLM turns it into JSON (structured output) -> code adds ids.
-The result is NOT saved: the frontend shows it and the user reviews it, then clicks Save.
-The file is read in memory and never stored.
-"""
+"""PDF resume -> ResumeData (pypdf text extraction + structured LLM output). Nothing is persisted."""
 
 import uuid
 from io import BytesIO
@@ -19,7 +14,7 @@ from app.ai.schemas import ParsedResume
 from app.schemas.resume_data import Basics, ResumeData
 
 MAX_PDF_BYTES = 3_000_000
-MAX_TEXT_CHARS = 15_000  # ~4k tokens: enough for a 2-3 page resume, and keeps us under the rate limit
+MAX_TEXT_CHARS = 15_000  # ~4k tokens
 
 
 def _id(prefix: str) -> str:
@@ -40,12 +35,12 @@ def pdf_to_text(data: bytes) -> str:
 
 
 def to_resume_data(parsed: ParsedResume) -> ResumeData:
-    """Add ids (the frontend needs them as React keys, the AI pipeline uses them as source_ids)."""
+    """Assign item ids (LLMs are unreliable at generating unique ids)."""
     b = parsed.basics
     basics = {"name": b.name or "Your Name", "headline": b.headline, "phone": b.phone, "location": b.location,
               "links": [link.model_dump() for link in b.links if link.url]}
     try:
-        Basics(name="x", email=b.email)  # keep the email only if it's a valid address
+        Basics(name="x", email=b.email)  # validates the email
         basics["email"] = b.email
     except ValidationError:
         basics["email"] = None
@@ -64,7 +59,7 @@ def to_resume_data(parsed: ParsedResume) -> ResumeData:
 
 
 def parse_resume_pdf(data: bytes) -> tuple[ResumeData, list[str]]:
-    """Returns (profile data, warnings to show the user)."""
+    """Return (profile data, user-facing warnings)."""
     text = pdf_to_text(data)
     warnings = []
     score = injection_score(text)

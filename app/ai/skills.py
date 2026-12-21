@@ -1,13 +1,8 @@
-"""Plain-code text matching. No AI here: fast, free, and the same answer every time.
-
-Used to check "does the profile mention this skill?" and by the guardrail to catch
-numbers or skills the AI tried to add.
-"""
+"""Deterministic skill and number matching used by retrieval and the guardrail."""
 
 import re
 
-# Different spellings of the same skill -> one standard name.
-# Without this, a JD asking for "Postgres" wouldn't match a profile that says "PostgreSQL".
+# Alternate spelling -> canonical name.
 ALIASES: dict[str, str] = {
     "postgres": "postgresql",
     "psql": "postgresql",
@@ -46,7 +41,7 @@ ALIASES: dict[str, str] = {
     "tailwind css": "tailwind",
 }
 
-# Reverse map: standard name -> every spelling we accept for it.
+# Canonical name -> accepted spellings.
 _VARIANTS: dict[str, set[str]] = {}
 for alias, canonical in ALIASES.items():
     _VARIANTS.setdefault(canonical, {canonical}).add(alias)
@@ -59,19 +54,19 @@ def normalize(skill: str) -> str:
 
 
 def _pattern(term: str) -> re.Pattern:
-    # Whole-word match that still works for "c++", "c#", "node.js", "ci/cd".
+    # Whole-word match that also handles "c++", "c#", "node.js", "ci/cd".
     return re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9+#])")
 
 
 def contains_skill(text: str, skill: str) -> bool:
-    """Does `text` mention `skill` (or any spelling of it)?"""
+    """True if `text` mentions `skill` or any alias."""
     text = text.lower()
     canonical = normalize(skill)
     variants = _VARIANTS.get(canonical, set()) | {canonical, skill.strip().lower()}
     return any(_pattern(v).search(text) for v in variants if v)
 
 
-# Words too generic to count as evidence on their own ("databases" in "vector databases").
+# Too generic to count as evidence on their own.
 _GENERIC = {
     "pipeline", "pipelines", "database", "databases", "experience", "development", "developer", "systems",
     "system", "design", "framework", "frameworks", "tools", "tool", "engineering", "services", "service",
@@ -84,7 +79,7 @@ def key_words(skill: str) -> list[str]:
     """The specific words of a multi-word skill: 'RAG pipelines' -> ['rag'], 'vector databases' -> ['vector']."""
     words = re.findall(r"[a-z0-9+#.]+", skill.lower())
     if len(words) < 2:
-        return []  # single-word skills are handled by contains_skill()
+        return []
     return [w for w in words if w not in _GENERIC and len(w) >= 2]
 
 

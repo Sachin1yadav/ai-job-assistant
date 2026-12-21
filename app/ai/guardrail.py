@@ -1,17 +1,9 @@
-"""The guardrail: plain Python that checks the AI's resume. No AI here, on purpose.
+"""Deterministic validation of the writer's draft against the real profile.
 
-Main rule of the app: the AI may REORDER and REPHRASE, but never ADD skills, jobs or numbers.
-We can't rely on a prompt for that (LLMs sometimes ignore rules, and a job post could contain
-a prompt injection), so code checks every line:
-
-- every bullet must point to a real bullet in the profile (source_id)
-- every number in a bullet must exist in its original bullet
-- no skill the candidate doesn't have may appear anywhere
-- skills section: only skills from the profile
-- name, contact info, companies, dates and education are copied from the profile, never from the AI
-
-A problem is FIXED (revert to the original text, or drop the item) and also REPORTED, so the
-LangGraph pipeline can send the list back to the Writer for one more try.
+Rules: bullets must reference a real source_id, numbers must exist in the source bullet,
+missing skills may not appear, and the skills section is limited to the profile's skills.
+Contact info, companies, dates and education always come from the profile.
+Violations are reverted and returned as issues for the retry loop.
 """
 
 import uuid
@@ -24,8 +16,8 @@ from app.schemas.resume_data import Bullet, ResumeData
 
 @dataclass
 class GuardrailResult:
-    resume: ResumeData  # the safe resume, already fixed
-    issues: list[str] = field(default_factory=list)  # what was wrong (empty = clean draft)
+    resume: ResumeData
+    issues: list[str] = field(default_factory=list)
 
 
 def _new_id() -> str:
@@ -33,7 +25,7 @@ def _new_id() -> str:
 
 
 def profile_text(profile: ResumeData) -> str:
-    """All the profile's text in one lowercase string, to check "is this mentioned anywhere?"."""
+    """All profile text, lowercased."""
     parts = [profile.summary, profile.basics.headline or ""]
     parts += [f"{g.group} {' '.join(g.items)}" for g in profile.skills]
     for e in profile.experience:
@@ -45,8 +37,7 @@ def profile_text(profile: ResumeData) -> str:
 
 
 def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) -> GuardrailResult:
-    """missing_skills = skills the job wants that the candidate does NOT have (from the match report).
-    They must never appear in the resume."""
+    """Return a safe resume built from the draft. `missing_skills` must not appear anywhere."""
     issues: list[str] = []
     all_text = profile_text(profile)
     forbidden = [s for s in missing_skills if not contains_skill(all_text, s)]
@@ -55,9 +46,8 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
         return [s for s in forbidden if contains_skill(text, s) and not contains_skill(original, s)]
 
     def safe_bullets(entry_name: str, originals: list[Bullet], written: WrittenEntry | None) -> list[Bullet]:
-        """Check the AI's bullets for one job/project against that entry's real bullets."""
         if written is None:
-            return originals  # the AI skipped this entry: keep it as it was
+            return originals
         by_id = {b.id: b for b in originals}
         used: set[str] = set()
         result: list[Bullet] = []
@@ -67,7 +57,7 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
                 issues.append(f'{entry_name}: bullet "{wb.text[:60]}..." has no real source bullet, removed')
                 continue
             if wb.source_id in used:
-                continue  # same source used twice: keep the first one only
+                continue  # duplicate source
             used.add(wb.source_id)
 
             text = wb.text.strip()
@@ -82,18 +72,18 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
             result.append(Bullet(id=_new_id(), text=text, source_id=source.id))
         return result or originals  # never leave an entry empty
 
-    # --- Experience: real entries, in real order. Only the bullets come from the AI. ---
+    # Experience keeps the profile's entries and order; only bullets are rewritten.
     written_exp = {w.id: w for w in draft.experience}
     experience = [
         exp.model_copy(update={"bullets": safe_bullets(f"{exp.role} at {exp.company}", exp.bullets, written_exp.get(exp.id))})
         for exp in profile.experience
     ]
 
-    # --- Projects: the AI may reorder them (most relevant first). Unknown ids are ignored. ---
+    # Projects may be reordered; unknown ids are ignored.
     projects_by_id = {p.id: p for p in profile.projects}
     written_proj = {w.id: w for w in draft.projects}
     order = [w.id for w in draft.projects if w.id in projects_by_id]
-    order += [p.id for p in profile.projects if p.id not in order]  # anything the AI skipped goes last
+    order += [p.id for p in profile.projects if p.id not in order]
     projects = [
         projects_by_id[pid].model_copy(
             update={"bullets": safe_bullets(f"Project {projects_by_id[pid].name}", projects_by_id[pid].bullets, written_proj.get(pid))}
@@ -101,7 +91,7 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
         for pid in dict.fromkeys(order)
     ]
 
-    # --- Skills: keep only real skills, written the way the profile writes them. ---
+    # Only real skills, spelled as in the profile.
     real_skills: dict[str, str] = {}
     for g in profile.skills:
         for s in g.items:
@@ -126,7 +116,6 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
     if not skills:
         skills = [g.model_dump() for g in profile.skills]
 
-    # --- Summary + headline: no new numbers, no skills the candidate lacks. ---
     summary = draft.summary.strip()
     bad = bad_skills_in(summary)
     bad_numbers = {n for n in find_numbers(summary) if n not in all_text}
@@ -140,19 +129,18 @@ def check(draft: TailoredDraft, profile: ResumeData, missing_skills: list[str]) 
         headline = profile.basics.headline or ""
 
     resume = ResumeData(
-        basics=profile.basics.model_copy(update={"headline": headline or None}),  # contact info: always the real one
+        basics=profile.basics.model_copy(update={"headline": headline or None}),
         summary=summary,
         skills=skills,
         experience=experience,
         projects=projects,
-        education=profile.education,  # never changed by the AI
+        education=profile.education,
     )
     return GuardrailResult(resume=resume, issues=issues)
 
 
 def keyword_coverage(resume: ResumeData, job: JobAnalysis) -> dict:
-    """ATS-style check: how many of the job's skills/keywords appear in the resume text?
-    (ATS = Applicant Tracking System, the software that filters resumes before a human sees them.)"""
+    """Share of the job's skills and keywords present in the resume text."""
     text = profile_text(resume)
     terms = list(dict.fromkeys(job.must_have_skills + job.nice_to_have_skills + job.keywords))
     found = [t for t in terms if contains_skill(text, t)]

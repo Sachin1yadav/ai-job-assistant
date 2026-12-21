@@ -1,8 +1,3 @@
-# START HERE. `fastapi dev app/main.py` runs this file.
-
-# .\.venv\Scripts\Activate.ps1
-# fastapi dev app/main.py
-
 import logging
 from contextlib import asynccontextmanager
 
@@ -16,15 +11,15 @@ from app.ai.llm import AIError
 from app.api.routers import ai, auth, jobs, profile, resume, users
 from app.core.config import settings
 from app.core.db import engine
+from app.core.keep_alive import start_keep_alive
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(name)s: %(message)s")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Runs once at startup. Loading the embedding model takes a while, so start it now
-    # in the background instead of making the first user wait.
     warm_up_in_background()
+    start_keep_alive()
     yield
 
 
@@ -38,7 +33,6 @@ app.add_middleware(
 )
 
 
-# Any AIError raised anywhere becomes a clean JSON error like {"detail": "The AI is busy..."}
 @app.exception_handler(AIError)
 def ai_error_handler(request: Request, exc: AIError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
@@ -47,9 +41,15 @@ def ai_error_handler(request: Request, exc: AIError):
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(profile.router, prefix="/api/v1")
-app.include_router(jobs.router,prefix='/api/v1')
+app.include_router(jobs.router, prefix="/api/v1")
 app.include_router(resume.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
+
+
+@app.get("/ping")
+def ping():
+    """Liveness check without a DB query (used by keep-alive, so Neon can still auto-suspend)."""
+    return {"status": "ok"}
 
 
 @app.get("/health")

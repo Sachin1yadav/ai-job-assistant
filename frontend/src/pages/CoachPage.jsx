@@ -1,6 +1,6 @@
 import CoachChat from '../components/ai/CoachChat';
 
-// A general chat (not tied to one job). Each job page also has its own chat tab.
+// General coach thread (job pages have their own).
 export default function CoachPage() {
   return (
     <main className="page narrow-wide">

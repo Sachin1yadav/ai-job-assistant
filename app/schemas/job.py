@@ -1,5 +1,5 @@
-#   "| None"  -> the value may be null
-#   "= None"  -> the field may be left out (no "=" means required)
+"""Job schemas."""
+
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -43,7 +43,7 @@ class JobOut(BaseModel):
     notes: str | None
     created_at: datetime
     updated_at: datetime
-    match_score: int | None = None  # from the AI report, None if not analyzed yet
+    match_score: int | None = None
 
 
 class JobPage(BaseModel):
@@ -54,8 +54,7 @@ class JobPage(BaseModel):
     pages: int
 
 
-# OUT: GET /jobs/{id}. The list stays light; the detail page also gets the AI results.
 class JobDetail(JobOut):
-    analysis: dict | None = None  # the AI match report (see app/ai/schemas.py MatchReport)
-    analysis_stale: bool = False  # True = the JD or the profile changed since the report was made
+    analysis: dict | None = None  # MatchReport
+    analysis_stale: bool = False
     cover_letter: str | None = None

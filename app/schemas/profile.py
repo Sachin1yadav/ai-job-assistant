@@ -20,5 +20,5 @@ class ProfileOut(BaseModel):
 
 
 class ProfileImportOut(BaseModel):
-    data: ResumeData  # parsed from the PDF, not saved yet
+    data: ResumeData
     warnings: list[str] = []

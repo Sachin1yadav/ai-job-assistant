@@ -485,9 +485,7 @@ form.row > select {
 }
 
 
-/* ================================================================
-   AI features (Phase 2)
-   ================================================================ */
+/* ---------- AI features ---------- */
 .small {
   font-size: 13px;
 }
@@ -1059,14 +1057,12 @@ div.two-col > .card {
 
 /* ---------- Print only the resume -> "Save as PDF" ---------- */
 @media print {
-  /* margin: 0 -> the browser has no room for its own date / title / URL / page number.
-     The white space is added inside .resume instead (see padding below). */
+  /* No page margin hides browser headers/footers; .resume provides the padding. */
   @page {
     size: A4;
     margin: 0;
   }
-  /* Remove (not just hide) everything except the resume, so it starts at the top
-     of page 1 with no blank space or blank pages. */
+  /* display: none avoids blank leading pages. */
   .navbar,
   .notes,
   .page > :not(.editor),

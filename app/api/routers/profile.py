@@ -1,4 +1,4 @@
-# Profile endpoints: /api/v1/profile. All need login, and only touch YOUR profile.
+"""Master profile endpoints."""
 import logging
 import uuid
 
@@ -18,8 +18,7 @@ router = APIRouter(prefix="/profile", tags=["profile"])
 
 
 def reindex_profile(user_id: uuid.UUID, data: dict) -> None:
-    """Runs AFTER the response is sent (a background task), so Save stays fast.
-    It needs its own DB session: the request's session is already closed by then."""
+    """Background task; opens its own session since the request's is closed."""
     with SessionLocal() as db:
         try:
             sync_profile_items(db, user_id, ResumeData.model_validate(data))
@@ -37,16 +36,14 @@ def update_profile(body: ProfileUpdate, user: CurrentUser, db: DbSession, backgr
     profile = get_or_create_profile(db, user)
     profile.data = body.data.model_dump(mode="json")
     db.commit()
-    db.refresh(profile)  # reload updated_at from the DB
-    background.add_task(reindex_profile, user.id, profile.data)  # update the RAG vectors
+    db.refresh(profile)
+    background.add_task(reindex_profile, user.id, profile.data)
     return profile
 
 
-# POST /api/v1/profile/import  (multipart form, field "file")  ->  parsed profile, NOT saved yet.
-# The frontend shows it in the editor, the user checks it and clicks Save.
 @router.post("/import", response_model=ProfileImportOut)
 def import_resume(file: UploadFile, user: CurrentUser, db: DbSession):
-    data = file.file.read()  # read in memory, never written to disk
+    data = file.file.read()  # in memory only
     with ai_action(db, user):
         parsed, warnings = parse_resume_pdf(data)
     return ProfileImportOut(data=parsed, warnings=warnings)

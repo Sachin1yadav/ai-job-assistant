@@ -1,4 +1,4 @@
-// Shown above an AI-tailored resume: what the AI changed, and what the safety checks caught.
+// Change notes and caught issues for an AI-tailored resume.
 import { Link } from 'react-router-dom';
 
 export default function TailoringNotes({ report, jobId }) {

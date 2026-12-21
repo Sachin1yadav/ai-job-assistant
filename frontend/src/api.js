@@ -74,11 +74,11 @@ export const api = createApi({
     getResumeVersions: build.query({ query: (id) => `/resumes/${id}/versions`, providesTags: ['Resume'] }),
     getResumeVersion: build.query({ query: ({ id, versionNo }) => `/resumes/${id}/versions/${versionNo}` }),
 
-    // AI (Phase 2). Every AI call changes the daily usage count, so it invalidates 'Usage'.
+    // AI (every call invalidates Usage)
     getAiUsage: build.query({ query: () => '/ai/usage', providesTags: ['Usage'] }),
     importProfilePdf: build.mutation({
       query: (file) => {
-        const body = new FormData(); // multipart upload; the browser sets the Content-Type
+        const body = new FormData(); 
         body.append('file', file);
         return { url: '/profile/import', method: 'POST', body };
       },
@@ -132,9 +132,7 @@ export const {
   useClearChatMutation,
 } = api;
 
-// Runs the LangGraph pipeline on the backend and reports each step as it finishes.
-// RTK Query can't read a streamed response, so this one uses fetch() directly.
-// The server sends one JSON object per line (NDJSON): {type:"step"}, then {type:"done"} or {type:"error"}.
+// Streams pipeline progress (NDJSON: step* then done | error). Uses fetch because RTK Query can't stream.
 export async function runAiPipeline({ jobId, mode, token, onStep }) {
   const res = await fetch(`${API_URL}/jobs/${jobId}/run`, {
     method: 'POST',
@@ -142,7 +140,7 @@ export async function runAiPipeline({ jobId, mode, token, onStep }) {
     body: JSON.stringify({ mode }),
   });
   if (!res.ok) {
-    // Errors before the stream starts (404, 429 daily limit, empty profile) are normal JSON errors.
+    // Pre-stream failures (404, 429, empty profile) are regular JSON errors.
     const data = await res.json().catch(() => ({}));
     throw { status: res.status, data };
   }
@@ -155,7 +153,7 @@ export async function runAiPipeline({ jobId, mode, token, onStep }) {
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
-    buffer = lines.pop(); // the last piece may be an incomplete line: keep it for the next chunk
+    buffer = lines.pop(); // keep a partial trailing line
     for (const line of lines) {
       if (!line.trim()) continue;
       const event = JSON.parse(line);

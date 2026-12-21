@@ -1,5 +1,4 @@
-// Resume Coach chat. The backend agent (app/ai/coach.py) decides which tools to use.
-// jobId: optional. With a job, the chat is about that job and has its own history.
+// Coach chat. With jobId the thread is scoped to that job.
 import { useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { useClearChatMutation, useGetChatQuery, useSendChatMutation } from '../../api';
@@ -22,7 +21,7 @@ export default function CoachChat({ jobId }) {
   const [sendChat, sendState] = useSendChatMutation();
   const [clearChat] = useClearChatMutation();
   const [text, setText] = useState('');
-  const [pending, setPending] = useState(null); // the message being sent, shown right away
+  const [pending, setPending] = useState(null); // optimistic message
   const [lastTools, setLastTools] = useState([]);
   const endRef = useRef(null);
 
@@ -39,7 +38,7 @@ export default function CoachChat({ jobId }) {
       const res = await sendChat({ message: value, job_id: jobId || null }).unwrap();
       setLastTools(res.tools_used);
     } catch {
-      setText(value); // give the text back so the user can retry
+      setText(value); // restore for retry
     } finally {
       setPending(null);
     }
